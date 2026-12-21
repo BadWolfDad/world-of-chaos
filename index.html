@@ -882,12 +882,13 @@
     }
     function draw3D() {
       const w = world3D, horizon = H * 0.5 + (w.pitch || 0), focal = W * 0.9, eye = w.py + P3.EYE;
-      const sky = ctx.createLinearGradient(0, 0, 0, horizon);
+      const skyH = Math.max(0, Math.min(H, horizon)); // horizon can go off-screen when looking fully up/down
+      const sky = ctx.createLinearGradient(0, 0, 0, Math.max(2, skyH));
       sky.addColorStop(0, "#2f74c0"); sky.addColorStop(1, "#bcd9ef");
-      ctx.fillStyle = sky; ctx.fillRect(0, 0, W, horizon);
-      const gnd = ctx.createLinearGradient(0, horizon, 0, H);
+      ctx.fillStyle = sky; ctx.fillRect(0, 0, W, skyH);
+      const gnd = ctx.createLinearGradient(0, skyH, 0, H);
       gnd.addColorStop(0, "#5aa23a"); gnd.addColorStop(1, "#356b24");
-      ctx.fillStyle = gnd; ctx.fillRect(0, horizon, W, H - horizon);
+      ctx.fillStyle = gnd; ctx.fillRect(0, skyH, W, H - skyH);
       // perspective ground grid
       ctx.strokeStyle = "rgba(255,255,255,0.1)"; ctx.lineWidth = 1;
       for (let g = -1500; g <= 1500; g += 150) {
@@ -1600,7 +1601,7 @@
       if (world3D) { // 3D mouse-look while the pointer is locked (PC only — no mouse on mobile)
         if (document.pointerLockElement === canvas) {
           world3D.dir += e.movementX * 0.003;
-          world3D.pitch = Math.max(-H * 0.46, Math.min(H * 0.46, (world3D.pitch || 0) - e.movementY * 2.4));
+          world3D.pitch = Math.max(-H * 0.85, Math.min(H * 0.85, (world3D.pitch || 0) - e.movementY * 2.6));
         }
         return;
       }
