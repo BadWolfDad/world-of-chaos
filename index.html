@@ -543,6 +543,13 @@
 
     // drop a new object (a goat, an anvil, or a plain block) into the world
     function addObject(x, y, kind) {
+      if (kind === "ball") { // the secret invincible ball: a tight pile of blocks dropped where you click
+        const s = 36;
+        for (let i = 0; i < 80; i++) {
+          blocks.push({ x: x - s / 2, y: y - s / 2, w: s, h: s, vx: 0, vy: 0, angle: 0, spin: 0, color: colors[i % colors.length], mass: 1, kind: "block", emoji: null });
+        }
+        return;
+      }
       let w = 40, h = 40, mass = 1, emoji = null;
       if (kind === "goat")  { w = 46; h = 46; mass = 2; emoji = "🐐"; }
       if (kind === "dave")  { w = 40; h = 52; mass = 1.2; } // starts as an egg; hatches into a SMALL Dave that eats squares to grow
@@ -1132,6 +1139,7 @@
       gunBtn.classList.toggle("active", m === "spawn" && spawnKind === "gravgun");
       jetBtn.classList.toggle("active", m === "spawn" && spawnKind === "jet");
       squareBtn.classList.toggle("active", m === "spawn" && spawnKind === "block");
+      ballBtn.classList.toggle("active", m === "spawn" && spawnKind === "ball");
       bucketBtn.classList.toggle("active", m === "bucket");
       vineBtn.classList.toggle("active", m === "vine");
       dishBtn.classList.toggle("active", m === "dish");
@@ -1185,20 +1193,8 @@
     takeoffBtn.addEventListener("click", doTakeoff);
     landBtn.addEventListener("click", doLand);
     pauseBtn.addEventListener("click", togglePause);
-    // secret button: drop a fresh invincible ball into the current world (a tight pile of blocks in one spot)
-    function spawnInvincibleBall() {
-      const size = 40;
-      for (let i = 0; i < 80; i++) {
-        blocks.push({
-          x: W / 2 - size / 2, y: H - 80,
-          w: size - 4, h: size - 4,
-          vx: 0, vy: 0, angle: 0, spin: 0,
-          color: colors[i % colors.length],
-          mass: 1, kind: "block", emoji: null,
-        });
-      }
-    }
-    ballBtn.addEventListener("click", spawnInvincibleBall);
+    // secret tool: select it, then click to drop an invincible ball (a tight pile of blocks) wherever you click
+    ballBtn.addEventListener("click", () => setMode("spawn", "ball"));
     const soundBtn = document.getElementById("soundBtn");
     const soundpanel = document.getElementById("soundpanel");
     const masterSlider = document.getElementById("masterSlider");
