@@ -622,7 +622,7 @@
       }
       if (kind === "controldave") { // a soul-powered Dave you steer — hatched and full size, ready to go
         obj.kind = "dave"; obj.controlled = true; obj.ctrlSeq = ++ctrlSeq;
-        obj.dir = 1; obj.color = "#9b59ff"; // soul-purple so you can spot your guy
+        obj.dir = 1; obj.color = "#2ed573"; // default; the fuse keeps Dave's own spawn colour
         const sm = sizeMult["dave"] || 1;
         obj.baseW = 68 * sm; obj.baseH = 28 * sm; obj.scale = 1; obj.eaten = 4;
         obj.w = obj.baseW; obj.h = obj.baseH; obj.x = x - obj.w / 2; obj.y = y - obj.h / 2;
@@ -957,7 +957,8 @@
       const my = (a.y + a.h / 2 + b.y + b.h / 2) / 2;
       if (result) {
         a.dead = true; b.dead = true; combo.dead = true; // ingredients + block are used up
-        addObject(mx, my, result);
+        const made = addObject(mx, my, result);
+        if (result === "controldave" && made) { const dv = a.kind === "dave" ? a : b; if (dv.color) made.color = dv.color; } // keep Dave's colour
       } else {
         // not a recipe — just leave the two roped together and let the block fizzle
         bonds.push({ a: a, b: b, rest: Math.hypot((b.x + b.w / 2) - (a.x + a.w / 2), (b.y + b.h / 2) - (a.y + a.h / 2)), stiff: true });
@@ -2777,7 +2778,8 @@
         if (soulFuse) break;
       }
       if (soulFuse) {
-        addObject(soulFuse.dv.x + soulFuse.dv.w / 2, soulFuse.dv.y + soulFuse.dv.h / 2, "controldave");
+        const nd = addObject(soulFuse.dv.x + soulFuse.dv.w / 2, soulFuse.dv.y + soulFuse.dv.h / 2, "controldave");
+        if (soulFuse.dv.color) nd.color = soulFuse.dv.color; // keep the colour Dave spawned as
         soulFuse.dv.dead = true; soulFuse.s.dead = true; playPop(6);
       }
 
@@ -3110,17 +3112,17 @@
           const backX  = dir >= 0 ? (-b.w / 2) : (b.w / 2 - backW);   // back rectangle trails behind
           ctx.fillRect(frontX, bottom - front, front, front);          // front square
           ctx.fillRect(backX, bottom - backH, backW, backH);           // back rectangle (a little shorter)
-          if (b.controlled && b === controlledDave) { // a golden crown marks YOUR Dave
-            const cwd = b.h * 0.7, topY = bottom - backH - b.h * 0.28;
+          if (b.controlled && b === controlledDave) { // a golden crown on top of his HEAD (the front square)
+            const hx = frontX + front / 2, topY = bottom - front, cwd = front * 0.8;
             ctx.fillStyle = "#ffd12a";
             ctx.beginPath();
-            ctx.moveTo(backX + backW / 2 - cwd / 2, topY + b.h * 0.26);
-            ctx.lineTo(backX + backW / 2 - cwd / 2, topY);
-            ctx.lineTo(backX + backW / 2 - cwd / 4, topY + b.h * 0.14);
-            ctx.lineTo(backX + backW / 2, topY - b.h * 0.04);
-            ctx.lineTo(backX + backW / 2 + cwd / 4, topY + b.h * 0.14);
-            ctx.lineTo(backX + backW / 2 + cwd / 2, topY);
-            ctx.lineTo(backX + backW / 2 + cwd / 2, topY + b.h * 0.26);
+            ctx.moveTo(hx - cwd / 2, topY);
+            ctx.lineTo(hx - cwd / 2, topY - front * 0.2);
+            ctx.lineTo(hx - cwd / 4, topY - front * 0.03);
+            ctx.lineTo(hx, topY - front * 0.28);
+            ctx.lineTo(hx + cwd / 4, topY - front * 0.03);
+            ctx.lineTo(hx + cwd / 2, topY - front * 0.2);
+            ctx.lineTo(hx + cwd / 2, topY);
             ctx.closePath(); ctx.fill();
           }
         } else if (b.kind === "chaos") {
@@ -3264,7 +3266,7 @@
         ctx.fillStyle = "#fff"; ctx.font = "bold 46px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
         ctx.fillText("⏸ PAUSED", W / 2, H / 2);
       }
-      const wantCtl = controlledDave ? "block" : "none"; // driver controls appear only when you have a soul-Dave
+      const wantCtl = (controlledDave && phoneMode) ? "block" : "none"; // on-screen driver controls: mobile mode only
       if (playerctl.style.display !== wantCtl) playerctl.style.display = wantCtl;
     }
 
