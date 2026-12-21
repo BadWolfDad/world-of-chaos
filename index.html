@@ -59,6 +59,14 @@
     #modelpanel .srow { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
     #modelpanel input[type=range] { width: 130px; }
     #phoneToggle { position: fixed; bottom: 20px; left: 16px; z-index: 9; }
+    /* on-screen controls for your soul-Dave (shown only when you have one) */
+    #playerctl { position: fixed; inset: 0; z-index: 8; pointer-events: none; display: none; }
+    #joy { position: absolute; left: 24px; bottom: 90px; width: 124px; height: 124px; border-radius: 50%; background: rgba(18,28,42,0.4); border: 3px solid rgba(255,255,255,0.45); pointer-events: auto; touch-action: none; }
+    #joyknob { position: absolute; left: 37px; top: 37px; width: 50px; height: 50px; border-radius: 50%; background: rgba(255,255,255,0.8); box-shadow: 0 2px 6px rgba(0,0,0,0.4); }
+    .pbtn { position: absolute; width: 74px; height: 74px; border-radius: 50%; border: none; font-size: 30px; color: #fff; pointer-events: auto; touch-action: none; box-shadow: 0 4px 0 rgba(0,0,0,0.35); cursor: pointer; }
+    #jumpBtn { right: 28px; bottom: 164px; background: #2ecc71; }
+    #actBtn  { right: 116px; bottom: 96px; background: #3498db; }
+    #eatBtn  { right: 28px; bottom: 70px; background: #e67e22; }
     #modelpanel .mgrid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
     #modelpanel .mgrid button { font-size: 18px; padding: 4px 0; background: #33404f; color: #fff; border: none; border-radius: 6px; cursor: pointer; }
     #modelpanel .mgrid button.sel { background: #2ed573; }
@@ -140,6 +148,12 @@
     <div class="srow"><span>🎨 Rare&nbsp;%</span><input id="mdRare" type="range" min="0" max="100" value="10"></div>
   </div>
   <button id="phoneToggle" class="btn">📱 PHONE</button>
+  <div id="playerctl">
+    <div id="joy"><div id="joyknob"></div></div>
+    <button id="jumpBtn" class="pbtn">⬆️</button>
+    <button id="actBtn" class="pbtn">✋</button>
+    <button id="eatBtn" class="pbtn">😋</button>
+  </div>
   <div id="rotctl">
     <button id="rotL" class="rbtn">↺</button>
     <button id="rotR" class="rbtn">↻</button>
@@ -239,6 +253,10 @@
     let spawnKind = "goat"; // which object the spawn tool drops
     // ===== DAVE knobs + per-asset sizes (tweak live in the MODEL editor) =====
     let DAVE_SPEED = 1.8, DAVE_EGG = 3, DAVE_RARE = 0.1;
+    const DAVE_CTRL_SPEED = 3.4, DAVE_JUMP = 4.4; // when YOU drive a soul-Dave with WASD / the joystick
+    let controlledDave = null, ctrlSeq = 0;       // the Dave you're steering + a "who's newest" counter
+    const keys = {};                              // held keyboard keys (lowercased)
+    const touchCtl = { lx: 0, jump: false };      // on-screen joystick axis + jump button
     let sizeMult = {}, mdKind = "dave"; // size multiplier per asset kind
     const MODEL_ASSETS = [["block","⬜"],["dave","🟩"],["goat","🐐"],["anvil","⚓"],["plane","✈️"],["helicopter","🚁"],["bird","🐦"],["combo","🔗"],["soul","👻"],["sponge","🧽"],["entity","⬛"],["gravgun","🔫"],["jet","🛩️"],["cola","🥤"],["virus","🦠"],["gumballmachine","🔴"],["firework","🎆"],["satellite","🛸"],["chaos","❓"]];
     let customSprites = {}, spriteCells = [], paintColor = "#2ed573"; // hand-drawn pixel sprites per asset
@@ -452,6 +470,7 @@
       bits = [];
       sparks = [];
       vines = [];
+      controlledDave = null; touchCtl.lx = 0; touchCtl.jump = false; // let go of any driven Dave
       dishes = []; goo = [];
       sticky = false;
       held = null;
@@ -601,6 +620,15 @@
         obj.egg = true;                               // Dave starts as an egg...
         obj.eggT = Math.max(6, Math.floor(DAVE_EGG * 60)); // ...that hatches after DAVE_EGG seconds
       }
+      if (kind === "controldave") { // a soul-powered Dave you steer — hatched and full size, ready to go
+        obj.kind = "dave"; obj.controlled = true; obj.ctrlSeq = ++ctrlSeq;
+        obj.dir = 1; obj.color = "#9b59ff"; // soul-purple so you can spot your guy
+        const sm = sizeMult["dave"] || 1;
+        obj.baseW = 68 * sm; obj.baseH = 28 * sm; obj.scale = 1; obj.eaten = 4;
+        obj.w = obj.baseW; obj.h = obj.baseH; obj.x = x - obj.w / 2; obj.y = y - obj.h / 2;
+        obj.egg = false; obj.mass = 1.2;
+        controlledDave = obj; // newest controllable Dave takes the controls
+      }
       if (kind === "chaos") { obj.limbs = []; obj.mode = "roam"; obj.modeT = 0; obj.facing = Math.random() * Math.PI * 2; obj.dir = Math.random() < 0.5 ? -1 : 1; obj.hue = Math.random() * 360; obj.spin = 0.1; }
       if (kind === "helicopter") obj.vx = 6;
       if (kind === "flyingplane") { obj.vx = 8; obj.fuel = 0; obj.flying = false; }       // parks until you press TAKEOFF
@@ -670,6 +698,35 @@
       b.x = cx - b.w / 2;
       b.y = bottom - b.h;
     }
+
+    // ===== controllable soul-Dave: eat (E) + interact (Q) =====
+    function daveNearest(d, reach) {
+      const cx = d.x + d.w / 2, cy = d.y + d.h / 2;
+      let best = null, bd = reach;
+      for (const o of blocks) {
+        if (o === d || o.dead || o.kind === "dave") continue;
+        if (o.kind === "water" || o.kind === "lava" || o.kind === "coladrop") continue;
+        const dd = Math.hypot((o.x + o.w / 2) - cx, (o.y + o.h / 2) - cy);
+        if (dd < bd) { bd = dd; best = o; }
+      }
+      return best;
+    }
+    function daveEat(d) { // chomp the thing in front and gulp it down
+      if (!d || d.dead) return;
+      const prey = daveNearest(d, d.w * 0.6 + 26);
+      if (!prey) return;
+      burstPieces(prey.x + prey.w / 2, prey.y + prey.h / 2, prey.color || "#fff", 7);
+      prey.dead = true; playPop(8); d.eaten = (d.eaten || 0) + 1;
+    }
+    function daveInteract(d) { // Q: poke what's in front — or step into the ??? 3D world
+      if (!d || d.dead) return;
+      const thing = daveNearest(d, d.w * 0.7 + 30);
+      if (thing && thing.kind === "chaos") { enter3D(d, thing); return; }
+      if (thing) { const dir = (thing.x + thing.w / 2) >= (d.x + d.w / 2) ? 1 : -1; thing.vx += dir * 6 / (thing.mass || 1); thing.vy -= 2; playPop(4); }
+    }
+    let toastT = 0, toastMsg = "";
+    function toast(msg, frames) { toastMsg = msg; toastT = frames || 120; }
+    function enter3D(d, chaos) { toast("🧊 The ??? 3D world is coming soon!", 180); } // placeholder for the big 3D build
 
     // draw a little cartoon anvil shape (there's no anvil emoji, so we build one!)
     function drawAnvil(w, h) {
@@ -851,6 +908,7 @@
       "jet+plane": "flyingplane",
       "helicopter+jet": "flyinghelicopter",
       "goat+soul": "soulgoat",
+      "dave+soul": "controldave", // a soul on Dave = a Dave YOU can drive around
       "plane+propeller": "helicopter", // add a propeller to a built plane = helicopter
     };
     // a combo block ropes onto 2 things, then fuses them if they're a known recipe
@@ -1353,6 +1411,13 @@
     addEventListener("mouseup", (e) => { if (e.button === 2) { rightDown = false; return; } if (phoneMode) phoneUp(e.clientX, e.clientY); else pointerRelease(); });
     canvas.addEventListener("contextmenu", (e) => e.preventDefault()); // let right-click be a game control
     addEventListener("keydown", (e) => {
+      const k = e.key.toLowerCase();
+      keys[k] = true;
+      if (controlledDave) { // you're driving a soul-Dave
+        if (k === " " || k === "arrowup" || k === "arrowdown" || k === "arrowleft" || k === "arrowright") e.preventDefault(); // don't scroll the page
+        if (k === "e" && !e.repeat) { daveEat(controlledDave); return; }   // eat the square in front
+        if (k === "q" && !e.repeat) { daveInteract(controlledDave); return; } // interact with what's in front
+      }
       if (e.key === "r" || e.key === "R") { buildTower(); return; }
       if (e.key === "," || e.key === "<") { rotateControl(-1); return; }   // keyboard: rotate left
       if (e.key === "." || e.key === ">") { rotateControl(1); return; }    // keyboard: rotate right
@@ -1370,6 +1435,25 @@
         selectedColorIdx = Number(e.key) - 1; // load a needle color
       }
     });
+    addEventListener("keyup", (e) => { keys[e.key.toLowerCase()] = false; });
+    addEventListener("blur", () => { for (const k in keys) keys[k] = false; }); // dropped focus = release everything
+    // ===== on-screen driver controls (joystick + JUMP / interact / eat) =====
+    const playerctl = document.getElementById("playerctl");
+    const joy = document.getElementById("joy"), joyknob = document.getElementById("joyknob");
+    const jumpBtn = document.getElementById("jumpBtn"), actBtn = document.getElementById("actBtn"), eatBtn = document.getElementById("eatBtn");
+    ["mousedown","mousemove","mouseup","touchstart","touchmove","touchend","pointerdown","pointermove","pointerup"].forEach(ev =>
+      playerctl.addEventListener(ev, e => e.stopPropagation(), { passive: false })); // keep these off the game canvas
+    let joyId = null;
+    const joySet = (dx) => { const r = 37; dx = Math.max(-r, Math.min(r, dx)); joyknob.style.left = (37 + dx) + "px"; touchCtl.lx = dx / r; };
+    joy.addEventListener("pointerdown", e => { joyId = e.pointerId; joy.setPointerCapture(e.pointerId); const rc = joy.getBoundingClientRect(); joySet(e.clientX - (rc.left + rc.width / 2)); e.preventDefault(); });
+    joy.addEventListener("pointermove", e => { if (e.pointerId !== joyId) return; const rc = joy.getBoundingClientRect(); joySet(e.clientX - (rc.left + rc.width / 2)); });
+    const joyEnd = e => { if (e.pointerId !== joyId) return; joyId = null; touchCtl.lx = 0; joyknob.style.left = "37px"; };
+    joy.addEventListener("pointerup", joyEnd); joy.addEventListener("pointercancel", joyEnd);
+    jumpBtn.addEventListener("pointerdown", e => { e.preventDefault(); touchCtl.jump = true; });
+    const jumpEnd = () => { touchCtl.jump = false; };
+    jumpBtn.addEventListener("pointerup", jumpEnd); jumpBtn.addEventListener("pointercancel", jumpEnd); jumpBtn.addEventListener("pointerleave", jumpEnd);
+    actBtn.addEventListener("pointerdown", e => { e.preventDefault(); if (controlledDave) daveInteract(controlledDave); });
+    eatBtn.addEventListener("pointerdown", e => { e.preventDefault(); if (controlledDave) daveEat(controlledDave); });
     // the "scroll" action — used by the mouse wheel AND two-finger swipes
     function scrollAction(dy, cx, cy) {
       if (held && held.kind === "gravgun") {
@@ -2086,7 +2170,29 @@
             b.x = cx - b.w / 2; b.y = bottom - b.h;
           }
         }
-        if (b.kind === "dave" && !b.egg) { // walks the ground; turns at walls/bumps; floats at edges (like Roblox)
+        if (b.kind === "dave" && !b.egg && b.controlled && b === controlledDave) {
+          // ===== YOU are driving this one (WASD / arrows / joystick, Space / button to jump) =====
+          const cxp = b.x + b.w / 2, feetYp = b.y + b.h;
+          const solidUnder = (px) => { // standing on the world floor OR on top of a block
+            if (feetYp >= floor - 3) return true;
+            for (const o of blocks) {
+              if (o === b || o.kind === "dave" || o.kind === "water" || o.kind === "lava" || o.kind === "coladrop") continue;
+              if (px > o.x && px < o.x + o.w && feetYp >= o.y - 8 && feetYp <= o.y + 16) return true;
+            }
+            return false;
+          };
+          const onG = solidUnder(cxp);
+          let mv = 0;
+          if (keys["a"] || keys["arrowleft"]) mv -= 1;
+          if (keys["d"] || keys["arrowright"]) mv += 1;
+          mv += touchCtl.lx;
+          mv = Math.max(-1, Math.min(1, mv));
+          b.vx = mv * DAVE_CTRL_SPEED;
+          if (mv > 0.12) b.dir = 1; else if (mv < -0.12) b.dir = -1;
+          if ((keys[" "] || touchCtl.jump) && onG && b.vy >= -0.5) { b.vy = -DAVE_JUMP; } // jump
+          else if (onG && b.vy >= 0) { b.vy = 0; b.y = b.y; } // rest on the ground/ledge
+          b.floating = false; b.spin = 0; b.angle = 0; // upright; real gravity does the rest
+        } else if (b.kind === "dave" && !b.egg) { // walks the ground; turns at walls/bumps; floats at edges (like Roblox)
           if (b.dir === undefined) b.dir = 1;
           const cx = b.x + b.w / 2, feetY = b.y + b.h;
           if (b.x <= 0) b.dir = 1;              // left wall -> go right
@@ -2192,7 +2298,11 @@
         b.angle += b.spin;
 
         // floor
-        if (b.y + b.h > floor) { b.y = floor - b.h; b.vy *= -0.5; b.vx *= 0.8; b.spin *= 0.8; }
+        if (b.y + b.h > floor) {
+          b.y = floor - b.h;
+          if (b.controlled && b === controlledDave) { b.vy = 0; } // your Dave lands flat, no bounce
+          else { b.vy *= -0.5; b.vx *= 0.8; b.spin *= 0.8; }
+        }
         // ceiling — bounce off the top so nothing flies off into space
         if (b.y < 0) { b.y = 0; b.vy *= -0.5; }
         // walls
@@ -2662,6 +2772,11 @@
         bonds = bonds.filter(bd => !bd.a.dead && !bd.b.dead);
         blocks = blocks.filter(b => !b.dead);
       }
+      // keep control pointed at a living Dave — the NEWEST controllable one left
+      if (controlledDave && (controlledDave.dead || !blocks.includes(controlledDave))) {
+        controlledDave = null;
+        for (const b of blocks) if (b.controlled && (!controlledDave || b.ctrlSeq > controlledDave.ctrlSeq)) controlledDave = b;
+      }
 
       // move the fire triangles upward and clear out old ones
       for (const f of flames) { f.x += f.vx; f.y += f.vy; f.life--; }
@@ -2980,6 +3095,19 @@
           const backX  = dir >= 0 ? (-b.w / 2) : (b.w / 2 - backW);   // back rectangle trails behind
           ctx.fillRect(frontX, bottom - front, front, front);          // front square
           ctx.fillRect(backX, bottom - backH, backW, backH);           // back rectangle (a little shorter)
+          if (b.controlled && b === controlledDave) { // a golden crown marks YOUR Dave
+            const cwd = b.h * 0.7, topY = bottom - backH - b.h * 0.28;
+            ctx.fillStyle = "#ffd12a";
+            ctx.beginPath();
+            ctx.moveTo(backX + backW / 2 - cwd / 2, topY + b.h * 0.26);
+            ctx.lineTo(backX + backW / 2 - cwd / 2, topY);
+            ctx.lineTo(backX + backW / 2 - cwd / 4, topY + b.h * 0.14);
+            ctx.lineTo(backX + backW / 2, topY - b.h * 0.04);
+            ctx.lineTo(backX + backW / 2 + cwd / 4, topY + b.h * 0.14);
+            ctx.lineTo(backX + backW / 2 + cwd / 2, topY);
+            ctx.lineTo(backX + backW / 2 + cwd / 2, topY + b.h * 0.26);
+            ctx.closePath(); ctx.fill();
+          }
         } else if (b.kind === "chaos") {
           const spikes = 9, R = b.w / 2;
           ctx.fillStyle = "hsl(" + ((b.hue || 0) % 360) + " 90% 56%)";
@@ -3106,11 +3234,23 @@
       else if (mode === "needle") drawNeedle();
       else if (mode === "bucket") drawBucket();
       if (radialOpen) drawRadial();
+      if (toastT > 0) { // a quick on-screen message (e.g. the 3D door)
+        toastT--;
+        ctx.globalAlpha = Math.min(1, toastT / 30);
+        ctx.font = "bold 24px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        const tw = ctx.measureText(toastMsg).width + 40;
+        ctx.fillStyle = "rgba(20,24,34,0.85)";
+        ctx.fillRect(W / 2 - tw / 2, H * 0.3 - 26, tw, 52);
+        ctx.fillStyle = "#ffe08a"; ctx.fillText(toastMsg, W / 2, H * 0.3);
+        ctx.globalAlpha = 1;
+      }
       if (paused) {
         ctx.fillStyle = "rgba(0,0,0,0.4)"; ctx.fillRect(0, 0, W, H);
         ctx.fillStyle = "#fff"; ctx.font = "bold 46px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
         ctx.fillText("⏸ PAUSED", W / 2, H / 2);
       }
+      const wantCtl = controlledDave ? "block" : "none"; // driver controls appear only when you have a soul-Dave
+      if (playerctl.style.display !== wantCtl) playerctl.style.display = wantCtl;
     }
 
     function loop() { if (!paused) { update(); updateQuests(); } draw(); requestAnimationFrame(loop); }
