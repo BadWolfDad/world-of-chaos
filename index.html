@@ -83,6 +83,7 @@
     <button id="grabBtn" class="btn">✋ GRAB</button>
     <button id="goatBtn" class="btn">🐐 GOAT</button>
     <button id="daveBtn" class="btn">🟩 DAVE</button>
+    <button id="chaosBtn" class="btn">❓ ???</button>
     <button id="anvilBtn" class="btn">⚓ ANVIL</button>
     <button id="planeBtn" class="btn">✈️ PLANE</button>
     <button id="birdBtn" class="btn">🐦 BIRD</button>
@@ -175,6 +176,7 @@
     const grabBtn = document.getElementById("grabBtn");
     const goatBtn = document.getElementById("goatBtn");
     const daveBtn = document.getElementById("daveBtn");
+    const chaosBtn = document.getElementById("chaosBtn");
     const anvilBtn = document.getElementById("anvilBtn");
     const planeBtn = document.getElementById("planeBtn");
     const birdBtn = document.getElementById("birdBtn");
@@ -236,7 +238,7 @@
     // ===== DAVE knobs + per-asset sizes (tweak live in the MODEL editor) =====
     let DAVE_SPEED = 1.8, DAVE_EGG = 3, DAVE_RARE = 0.1;
     let sizeMult = {}, mdKind = "dave"; // size multiplier per asset kind
-    const MODEL_ASSETS = [["block","⬜"],["dave","🟩"],["goat","🐐"],["anvil","⚓"],["plane","✈️"],["helicopter","🚁"],["bird","🐦"],["combo","🔗"],["soul","👻"],["sponge","🧽"],["entity","⬛"],["gravgun","🔫"],["jet","🛩️"],["cola","🥤"],["virus","🦠"],["gumballmachine","🔴"],["firework","🎆"],["satellite","🛸"]];
+    const MODEL_ASSETS = [["block","⬜"],["dave","🟩"],["goat","🐐"],["anvil","⚓"],["plane","✈️"],["helicopter","🚁"],["bird","🐦"],["combo","🔗"],["soul","👻"],["sponge","🧽"],["entity","⬛"],["gravgun","🔫"],["jet","🛩️"],["cola","🥤"],["virus","🦠"],["gumballmachine","🔴"],["firework","🎆"],["satellite","🛸"],["chaos","❓"]];
     let customSprites = {}, spriteCells = [], paintColor = "#2ed573"; // hand-drawn pixel sprites per asset
     const SPRITE_COLS = 14, SPRITE_ROWS = 14;
     const SPRITE_PALETTE = ["#2ed573","#ff4757","#ffd32a","#1e90ff","#ff8a00","#a55eea","#ffffff","#000000","#8b5a2b","#95a5a6", null];
@@ -454,12 +456,13 @@
       stickBtn.textContent = "🔗 STICK";
       const size = 40;
       const cols = 5;
+      const glitchBall = Math.random() < 0.1; // 1-in-10: all blocks pile into one spot = the invincible ball!
       for (let i = 0; i < BLOCK_COUNT; i++) {
         const col = i % cols;
         const row = Math.floor(i / cols);
         blocks.push({
-          x: W / 2 - (cols * size) / 2 + col * size,
-          y: H - 60 - row * size,
+          x: glitchBall ? W / 2 - size / 2 : W / 2 - (cols * size) / 2 + col * size,
+          y: glitchBall ? H - 80 : H - 60 - row * size,
           w: size - 4,
           h: size - 4,
           vx: 0, vy: 0,
@@ -540,6 +543,7 @@
       let w = 40, h = 40, mass = 1, emoji = null;
       if (kind === "goat")  { w = 46; h = 46; mass = 2; emoji = "🐐"; }
       if (kind === "dave")  { w = 40; h = 52; mass = 1.2; } // starts as an egg; hatches into a SMALL Dave that eats squares to grow
+      if (kind === "chaos") { w = 56; h = 56; mass = 2; }   // ??? — a bit of every ability
       if (kind === "anvil") { w = 52; h = 44; mass = 8; }        // anvil = super heavy
       if (kind === "plane") { w = 60; h = 60; mass = 1.5; emoji = "✈️"; }
       if (kind === "helicopter") { w = 56; h = 56; mass = 1.5; emoji = "🚁"; } // like a plane; jet-combine it to fly
@@ -587,6 +591,7 @@
         obj.egg = true;                               // Dave starts as an egg...
         obj.eggT = Math.max(6, Math.floor(DAVE_EGG * 60)); // ...that hatches after DAVE_EGG seconds
       }
+      if (kind === "chaos") { obj.limbs = []; obj.mode = "roam"; obj.modeT = 0; obj.facing = Math.random() * Math.PI * 2; obj.dir = Math.random() < 0.5 ? -1 : 1; obj.hue = Math.random() * 360; obj.spin = 0.1; }
       if (kind === "helicopter") obj.vx = 6;
       if (kind === "flyingplane") { obj.vx = 8; obj.fuel = 0; obj.flying = false; }       // parks until you press TAKEOFF
       if (kind === "flyinghelicopter") { obj.vx = 5; obj.fuel = 0; obj.flying = false; }
@@ -1107,6 +1112,7 @@
       grabBtn.classList.toggle("active", m === "grab");
       goatBtn.classList.toggle("active", m === "spawn" && spawnKind === "goat");
       daveBtn.classList.toggle("active", m === "spawn" && spawnKind === "dave");
+      chaosBtn.classList.toggle("active", m === "spawn" && spawnKind === "chaos");
       anvilBtn.classList.toggle("active", m === "spawn" && spawnKind === "anvil");
       planeBtn.classList.toggle("active", m === "spawn" && spawnKind === "plane");
       birdBtn.classList.toggle("active", m === "spawn" && spawnKind === "bird");
@@ -1134,6 +1140,7 @@
     grabBtn.addEventListener("click", () => setMode("grab"));
     goatBtn.addEventListener("click", () => setMode("spawn", "goat"));
     daveBtn.addEventListener("click", () => setMode("spawn", "dave"));
+    chaosBtn.addEventListener("click", () => setMode("spawn", "chaos"));
     anvilBtn.addEventListener("click", () => setMode("spawn", "anvil"));
     planeBtn.addEventListener("click", () => setMode("spawn", "plane"));
     birdBtn.addEventListener("click", () => setMode("spawn", "bird"));
@@ -1400,6 +1407,7 @@
       { icon: "✋", act: () => setMode("grab") },
       { icon: "🐐", act: () => setMode("spawn", "goat") },
       { icon: "🟩", act: () => setMode("spawn", "dave") },
+      { icon: "❓", act: () => setMode("spawn", "chaos") },
       { icon: "⚓", act: () => setMode("spawn", "anvil") },
       { icon: "✈️", act: () => setMode("spawn", "plane") },
       { icon: "🐦", act: () => setMode("spawn", "bird") },
@@ -2106,6 +2114,66 @@
           b.vx = b.dir * DAVE_SPEED;
           b.spin = 0; b.angle = 0; // stays upright
         }
+        if (b.kind === "chaos") {
+          // ??? — a morphing menace with a bit of EVERY ability
+          b.hue = (b.hue || 0) + 3;
+          b.morph = (b.morph || 0) + 0.22;
+          if (!b.limbs) b.limbs = [];
+          b.growTimer = (b.growTimer || 0) + 1;
+          if (b.growTimer % 40 === 0 && b.limbs.length < 8) addLimb(b); // entity limbs
+          const ch = Math.random();
+          if (ch < 0.004) playBleat(); else if (ch < 0.008) playChirp(); // random chatter
+          const ccx = b.x + b.w / 2, ccy = b.y + b.h / 2;
+          // eat whatever it touches (with a cooldown) and GROW
+          b.eatCD = (b.eatCD || 0) - 1;
+          if (b.eatCD <= 0) {
+            for (const o of blocks) {
+              if (o === b || o.kind === "chaos" || o.kind === "water" || o.kind === "lava" || o.kind === "coladrop") continue;
+              if (b.x < o.x + o.w && b.x + b.w > o.x && b.y < o.y + o.h && b.y + b.h > o.y) {
+                o.dead = true; b.eatCD = 20; playPop(10);
+                if (b.w < 130) { b.x -= 2; b.y -= 2; b.w += 4; b.h += 4; }
+                break;
+              }
+            }
+          }
+          // switch to a new wild mode now and then
+          b.modeT = (b.modeT || 0) - 1;
+          if (b.modeT <= 0) {
+            b.mode = ["roam", "charge", "fly", "hop"][Math.floor(Math.random() * 4)];
+            b.modeT = 90 + Math.floor(Math.random() * 150);
+            if (b.mode === "charge") {
+              let t = null, td = 1e9;
+              for (const o of blocks) { if (o === b || o.kind === "chaos") continue; const d = Math.hypot((o.x + o.w / 2) - ccx, (o.y + o.h / 2) - ccy); if (d < td) { td = d; t = o; } }
+              const dx = t ? (t.x + t.w / 2) - ccx : Math.cos(b.facing || 0), dy = t ? (t.y + t.h / 2) - ccy : Math.sin(b.facing || 0), dd = Math.hypot(dx, dy) || 1;
+              b.cdx = dx / dd; b.cdy = dy / dd;
+            }
+          }
+          if (b.mode === "charge") {            // GOAT headbutt + scream
+            goatCharging = true;
+            b.vx = b.cdx * 11; b.vy = b.cdy * 11;
+            for (const o of blocks) {
+              if (o === b || o.kind === "chaos" || o.kind === "water" || o.kind === "lava" || o.kind === "coladrop") continue;
+              const rx = (o.x + o.w / 2) - ccx, ry = (o.y + o.h / 2) - ccy, rd = Math.hypot(rx, ry) || 1;
+              if (rd < b.w * 0.6 + 24) { o.vx += (rx / rd) * 22 / (o.mass || 1); o.vy += (ry / rd) * 22 / (o.mass || 1) - 4; shake = Math.max(shake, 12); b.vx = -(rx / rd) * 6; b.vy = -4; b.modeT = Math.min(b.modeT, 6); }
+            }
+          } else if (b.mode === "fly") {        // PLANE/JET flight
+            jetPlaneActive = true;
+            b.facing = (b.facing || 0) + (Math.random() - 0.5) * 0.14;
+            b.vx = Math.cos(b.facing) * 6; b.vy = Math.sin(b.facing) * 6;
+            flames.push({ x: ccx, y: ccy, vx: -b.vx * 0.3, vy: -b.vy * 0.3, size: 5 + Math.random() * 4, life: 12 + Math.floor(Math.random() * 10), color: LAVA_DROP_COLORS[Math.floor(Math.random() * 3)] });
+          } else if (b.mode === "hop") {        // GOAT panic hops
+            if ((b.y + b.h) >= floor - 3 && (b.hopCD = (b.hopCD || 0) - 1) <= 0) { b.vy = -7; b.vx = (Math.random() < 0.5 ? -1 : 1) * (2 + Math.random() * 2); b.hopCD = 18; if (Math.random() < 0.5) playBleat(); }
+          } else {                               // DAVE roam + float off edges
+            if (b.dir === undefined) b.dir = 1;
+            if (b.x <= 0) b.dir = 1; if (b.x + b.w >= W) b.dir = -1;
+            const feetY = b.y + b.h;
+            const groundAt = (px) => { if (feetY >= floor - 3) return true; for (const o of blocks) { if (o === b || o.kind === "chaos" || o.kind === "water" || o.kind === "lava" || o.kind === "coladrop") continue; if (px > o.x && px < o.x + o.w && feetY >= o.y - 6 && feetY <= o.y + 14) return true; } return false; };
+            if (groundAt(ccx) && !groundAt(b.dir > 0 ? b.x + b.w + 4 : b.x - 4)) b.dir = -b.dir;
+            if (!groundAt(ccx) && Math.abs(b.vy) < 2.5) b.vy = 0;
+            b.vx = b.dir * 2.4;
+          }
+          b.spin = 0.1; // always whirling
+        }
         b.x += b.vx;
         b.y += b.vy;
         b.angle += b.spin;
@@ -2803,7 +2871,7 @@
 
       // the entity's writhing limbs (drawn behind the bodies)
       for (const b of blocks) {
-        if (b.kind === "entity" && b.activated) drawEntityLimbs(b);
+        if ((b.kind === "entity" && b.activated) || (b.kind === "chaos" && b.limbs)) drawEntityLimbs(b);
       }
 
 
@@ -2866,6 +2934,18 @@
           const backX  = dir >= 0 ? (-b.w / 2) : (b.w / 2 - backW);   // back rectangle trails behind
           ctx.fillRect(frontX, bottom - front, front, front);          // front square
           ctx.fillRect(backX, bottom - backH, backW, backH);           // back rectangle (a little shorter)
+        } else if (b.kind === "chaos") {
+          const spikes = 9, R = b.w / 2;
+          ctx.fillStyle = "hsl(" + ((b.hue || 0) % 360) + " 90% 56%)";
+          ctx.strokeStyle = "hsl(" + (((b.hue || 0) + 180) % 360) + " 90% 28%)"; ctx.lineWidth = 5; ctx.lineJoin = "round";
+          ctx.beginPath();
+          for (let i = 0; i < spikes * 2; i++) {
+            const rr = (i % 2 === 0) ? R : R * (0.42 + 0.14 * Math.sin((b.morph || 0) + i));
+            const a = (Math.PI * i) / spikes, x = Math.cos(a) * rr, y = Math.sin(a) * rr;
+            i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+          }
+          ctx.closePath(); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = "#fff"; ctx.font = "bold " + (b.w * 0.5) + "px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("?", 0, 0);
         } else if (b.kind === "virus") {
           drawPhageBody(b.w, b.h, b.legPhase || 0, false); // the bacteriophage (DNA line drawn on top later)
         } else if (b.kind === "pancake") {
