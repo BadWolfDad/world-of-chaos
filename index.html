@@ -256,7 +256,8 @@
     const DAVE_CTRL_SPEED = 3.4, DAVE_JUMP = 4.4; // when YOU drive a soul-Dave with WASD / the joystick
     let controlledDave = null, ctrlSeq = 0;       // the Dave you're steering + a "who's newest" counter
     const keys = {};                              // held keyboard keys (lowercased)
-    const touchCtl = { lx: 0, jump: false };      // on-screen joystick axis + jump button
+    const touchCtl = { lx: 0, ly: 0, jump: false }; // on-screen joystick axes + jump button
+    let world3D = null;                           // when set, we're inside the ??? 3D world
     let sizeMult = {}, mdKind = "dave"; // size multiplier per asset kind
     const MODEL_ASSETS = [["block","⬜"],["dave","🟩"],["goat","🐐"],["anvil","⚓"],["plane","✈️"],["helicopter","🚁"],["bird","🐦"],["combo","🔗"],["soul","👻"],["sponge","🧽"],["entity","⬛"],["gravgun","🔫"],["jet","🛩️"],["cola","🥤"],["virus","🦠"],["gumballmachine","🔴"],["firework","🎆"],["satellite","🛸"],["chaos","❓"]];
     let customSprites = {}, spriteCells = [], paintColor = "#2ed573"; // hand-drawn pixel sprites per asset
@@ -470,7 +471,7 @@
       bits = [];
       sparks = [];
       vines = [];
-      controlledDave = null; touchCtl.lx = 0; touchCtl.jump = false; // let go of any driven Dave
+      controlledDave = null; world3D = null; touchCtl.lx = 0; touchCtl.ly = 0; touchCtl.jump = false; // let go of any driven Dave / leave 3D
       dishes = []; goo = [];
       sticky = false;
       held = null;
@@ -726,7 +727,129 @@
     }
     let toastT = 0, toastMsg = "";
     function toast(msg, frames) { toastMsg = msg; toastT = frames || 120; }
-    function enter3D(d, chaos) { toast("🧊 The ??? 3D world is coming soon!", 180); } // placeholder for the big 3D build
+
+    // ======================= THE ??? 3D WORLD =======================
+    const CUBE_COLORS = ["#ff4757", "#ffa502", "#feca57", "#2ed573", "#1e90ff", "#a55eea", "#ff6fcf", "#5bd1d7"];
+    function enter3D(d, chaos) { // step through the ??? into a first-person dimension
+      const cubes = [];
+      for (let i = 0; i < 26; i++) { // scatter colourful cubes to walk among + eat
+        const a = Math.random() * Math.PI * 2, r = 120 + Math.random() * 900;
+        cubes.push({ x: Math.cos(a) * r, z: Math.sin(a) * r, size: 50 + Math.random() * 40, color: CUBE_COLORS[i % CUBE_COLORS.length], alive: true });
+      }
+      world3D = {
+        px: 0, pz: 0, dir: 0,      // you start at the centre looking forward
+        eaten: 0, cubes,
+        chaos: { x: 0, z: 420, size: 150, spin: 0, hue: 0 }, // the ??? looms in the distance
+        color: (d && d.color) || "#2ed573",
+      };
+      toast("🧊 You stepped into the ??? world!  (Q / 🚪 to leave)", 200);
+      document.getElementById("controls").style.display = "none"; // immersive: tuck the 2D toolbar away
+      document.getElementById("rotctl").style.display = "none";
+    }
+    function exit3D() { world3D = null; toast("🌎 Back to World of Chaos!", 120); applyControlMode(); }
+    function eat3D() { // chomp the nearest cube you're facing
+      const w = world3D; if (!w) return;
+      let best = null, bd = 150;
+      for (const c of w.cubes) {
+        if (!c.alive) continue;
+        const dx = c.x - w.px, dz = c.z - w.pz, dist = Math.hypot(dx, dz);
+        const fwd = dx * Math.sin(w.dir) + dz * Math.cos(w.dir); // in front of me?
+        if (dist < bd && fwd > 0) { bd = dist; best = c; }
+      }
+      if (best) { best.alive = false; w.eaten++; playPop(6); }
+    }
+    function update3D() {
+      const w = world3D; if (!w) return;
+      const MV = 6, TURN = 0.045;
+      let fwd = 0, turn = 0;
+      if (keys["w"] || keys["arrowup"]) fwd += 1;
+      if (keys["s"] || keys["arrowdown"]) fwd -= 1;
+      if (keys["a"] || keys["arrowleft"]) turn -= 1;
+      if (keys["d"] || keys["arrowright"]) turn += 1;
+      fwd += touchCtl.ly; turn += touchCtl.lx; // joystick: up = forward, sideways = turn
+      w.dir += turn * TURN;
+      w.px += Math.sin(w.dir) * fwd * MV;
+      w.pz += Math.cos(w.dir) * fwd * MV;
+      const lim = 1100; w.px = Math.max(-lim, Math.min(lim, w.px)); w.pz = Math.max(-lim, Math.min(lim, w.pz));
+      w.chaos.spin += 0.04; w.chaos.hue = (w.chaos.hue + 2) % 360;
+    }
+    function draw3D() {
+      const w = world3D, horizon = H * 0.5, focal = W * 0.9, eye = 60;
+      // sky
+      const sky = ctx.createLinearGradient(0, 0, 0, horizon);
+      sky.addColorStop(0, "#2f74c0"); sky.addColorStop(1, "#bcd9ef");
+      ctx.fillStyle = sky; ctx.fillRect(0, 0, W, horizon);
+      // ground
+      const gnd = ctx.createLinearGradient(0, horizon, 0, H);
+      gnd.addColorStop(0, "#5aa23a"); gnd.addColorStop(1, "#356b24");
+      ctx.fillStyle = gnd; ctx.fillRect(0, horizon, W, H - horizon);
+      // perspective ground grid (lines rushing to the horizon)
+      ctx.strokeStyle = "rgba(255,255,255,0.12)"; ctx.lineWidth = 1;
+      for (let gx = -1200; gx <= 1200; gx += 150) { // "vertical" lines
+        const dx = gx, p0 = project3D(dx, 0, -eye, w, horizon, focal, 20), p1 = project3D(dx, 2000, -eye, w, horizon, focal, 20);
+        if (p0 && p1) { ctx.beginPath(); ctx.moveTo(p0.sx, p0.sy); ctx.lineTo(p1.sx, p1.sy); ctx.stroke(); }
+      }
+      // gather everything with depth, draw far -> near
+      const items = [];
+      for (const c of w.cubes) if (c.alive) items.push({ kind: "cube", c });
+      items.push({ kind: "chaos" });
+      for (const it of items) {
+        const o = it.kind === "cube" ? it.c : w.chaos;
+        const p = project3D(o.x, o.z, 0, w, horizon, focal, o.size);
+        if (p) it.p = p; else it.p = null;
+      }
+      items.filter(it => it.p).sort((a, b) => b.p.cz - a.p.cz).forEach(it => {
+        const p = it.p;
+        if (it.kind === "cube") drawCube3D(p, it.c.color);
+        else drawChaos3D(p, w.chaos);
+      });
+      // first-person Dave hands (two little coloured blocks at the bottom)
+      ctx.fillStyle = w.color;
+      ctx.fillRect(W * 0.18, H - 70, 70, 70);
+      ctx.fillRect(W * 0.82 - 70, H - 70, 70, 70);
+      // crosshair + HUD
+      ctx.strokeStyle = "rgba(255,255,255,0.8)"; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(W / 2 - 12, H / 2); ctx.lineTo(W / 2 + 12, H / 2); ctx.moveTo(W / 2, H / 2 - 12); ctx.lineTo(W / 2, H / 2 + 12); ctx.stroke();
+      ctx.fillStyle = "rgba(20,24,34,0.6)"; ctx.fillRect(10, 10, 220, 34);
+      ctx.fillStyle = "#ffe08a"; ctx.font = "bold 18px Arial"; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+      ctx.fillText("🧊 ??? WORLD   cubes: " + w.eaten, 20, 28);
+      if (toastT > 0) { // re-use the toast banner in here too
+        toastT--; ctx.globalAlpha = Math.min(1, toastT / 30);
+        ctx.font = "bold 22px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        const tw = ctx.measureText(toastMsg).width + 40;
+        ctx.fillStyle = "rgba(20,24,34,0.85)"; ctx.fillRect(W / 2 - tw / 2, H * 0.78 - 24, tw, 48);
+        ctx.fillStyle = "#ffe08a"; ctx.fillText(toastMsg, W / 2, H * 0.78); ctx.globalAlpha = 1;
+      }
+    }
+    // project a world point (x,z on the ground, y up) into screen space
+    function project3D(x, z, y, w, horizon, focal, size) {
+      const dx = x - w.px, dz = z - w.pz;
+      const camZ = dx * Math.sin(w.dir) + dz * Math.cos(w.dir); // depth
+      if (camZ < 24) return null;                                // behind / too close
+      const camX = dx * Math.cos(w.dir) - dz * Math.sin(w.dir);  // left-right
+      const sx = W / 2 + (camX / camZ) * focal;
+      const groundY = horizon + (60 / camZ) * focal;             // where the ground point lands
+      const scr = (size / camZ) * focal;                         // on-screen size
+      return { sx, sy: groundY, cz: camZ, scr };
+    }
+    function drawCube3D(p, color) {
+      const s = p.scr, x = p.sx - s / 2, top = p.sy - s;
+      ctx.fillStyle = color; ctx.fillRect(x, top, s, s);          // front face
+      ctx.fillStyle = "rgba(0,0,0,0.25)"; ctx.fillRect(x, top, s, s * 0.18); // top shade
+      ctx.strokeStyle = "rgba(0,0,0,0.35)"; ctx.lineWidth = 2; ctx.strokeRect(x, top, s, s);
+    }
+    function drawChaos3D(p, chaos) {
+      const R = p.scr * 0.6, cx = p.sx, cy = p.sy - R;
+      ctx.save(); ctx.translate(cx, cy); ctx.rotate(chaos.spin);
+      ctx.fillStyle = "hsl(" + chaos.hue + " 90% 56%)"; ctx.strokeStyle = "hsl(" + ((chaos.hue + 180) % 360) + " 90% 28%)"; ctx.lineWidth = 5; ctx.lineJoin = "round";
+      ctx.beginPath();
+      const spikes = 9;
+      for (let i = 0; i < spikes * 2; i++) { const rr = (i % 2 === 0) ? R : R * 0.5; const a = (Math.PI * i) / spikes; (i === 0 ? ctx.moveTo : ctx.lineTo).call(ctx, Math.cos(a) * rr, Math.sin(a) * rr); }
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#fff"; ctx.font = "bold " + (R * 0.8) + "px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("?", 0, 0);
+      ctx.restore();
+    }
+    // ================================================================
 
     // draw a little cartoon anvil shape (there's no anvil emoji, so we build one!)
     function drawAnvil(w, h) {
@@ -1414,6 +1537,12 @@
     addEventListener("keydown", (e) => {
       const k = e.key.toLowerCase();
       keys[k] = true;
+      if (world3D) { // inside the ??? 3D world
+        if (k === " " || k === "arrowup" || k === "arrowdown" || k === "arrowleft" || k === "arrowright") e.preventDefault();
+        if (k === "q" && !e.repeat) { exit3D(); return; }
+        if (k === "e" && !e.repeat) { eat3D(); return; }
+        return;
+      }
       if (controlledDave) { // you're driving a soul-Dave
         if (k === " " || k === "arrowup" || k === "arrowdown" || k === "arrowleft" || k === "arrowright") e.preventDefault(); // don't scroll the page
         if (k === "e" && !e.repeat) { daveEat(controlledDave); return; }   // eat the square in front
@@ -1445,16 +1574,17 @@
     ["mousedown","mousemove","mouseup","touchstart","touchmove","touchend","pointerdown","pointermove","pointerup"].forEach(ev =>
       playerctl.addEventListener(ev, e => e.stopPropagation(), { passive: false })); // keep these off the game canvas
     let joyId = null;
-    const joySet = (dx) => { const r = 37; dx = Math.max(-r, Math.min(r, dx)); joyknob.style.left = (37 + dx) + "px"; touchCtl.lx = dx / r; };
-    joy.addEventListener("pointerdown", e => { joyId = e.pointerId; joy.setPointerCapture(e.pointerId); const rc = joy.getBoundingClientRect(); joySet(e.clientX - (rc.left + rc.width / 2)); e.preventDefault(); });
-    joy.addEventListener("pointermove", e => { if (e.pointerId !== joyId) return; const rc = joy.getBoundingClientRect(); joySet(e.clientX - (rc.left + rc.width / 2)); });
-    const joyEnd = e => { if (e.pointerId !== joyId) return; joyId = null; touchCtl.lx = 0; joyknob.style.left = "37px"; };
+    const joySet = (dx, dy) => { const r = 37, d = Math.hypot(dx, dy); if (d > r) { dx = dx / d * r; dy = dy / d * r; } joyknob.style.left = (37 + dx) + "px"; joyknob.style.top = (37 + dy) + "px"; touchCtl.lx = dx / r; touchCtl.ly = -dy / r; };
+    const joyFrom = (e) => { const rc = joy.getBoundingClientRect(); joySet(e.clientX - (rc.left + rc.width / 2), e.clientY - (rc.top + rc.height / 2)); };
+    joy.addEventListener("pointerdown", e => { joyId = e.pointerId; joy.setPointerCapture(e.pointerId); joyFrom(e); e.preventDefault(); });
+    joy.addEventListener("pointermove", e => { if (e.pointerId !== joyId) return; joyFrom(e); });
+    const joyEnd = e => { if (e.pointerId !== joyId) return; joyId = null; touchCtl.lx = 0; touchCtl.ly = 0; joyknob.style.left = "37px"; joyknob.style.top = "37px"; };
     joy.addEventListener("pointerup", joyEnd); joy.addEventListener("pointercancel", joyEnd);
     jumpBtn.addEventListener("pointerdown", e => { e.preventDefault(); touchCtl.jump = true; });
     const jumpEnd = () => { touchCtl.jump = false; };
     jumpBtn.addEventListener("pointerup", jumpEnd); jumpBtn.addEventListener("pointercancel", jumpEnd); jumpBtn.addEventListener("pointerleave", jumpEnd);
-    actBtn.addEventListener("pointerdown", e => { e.preventDefault(); if (controlledDave) daveInteract(controlledDave); });
-    eatBtn.addEventListener("pointerdown", e => { e.preventDefault(); if (controlledDave) daveEat(controlledDave); });
+    actBtn.addEventListener("pointerdown", e => { e.preventDefault(); if (world3D) exit3D(); else if (controlledDave) daveInteract(controlledDave); });
+    eatBtn.addEventListener("pointerdown", e => { e.preventDefault(); if (world3D) eat3D(); else if (controlledDave) daveEat(controlledDave); });
     // the "scroll" action — used by the mouse wheel AND two-finger swipes
     function scrollAction(dy, cx, cy) {
       if (held && held.kind === "gravgun") {
@@ -3268,11 +3398,15 @@
         ctx.fillStyle = "#fff"; ctx.font = "bold 46px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
         ctx.fillText("⏸ PAUSED", W / 2, H / 2);
       }
-      const wantCtl = (controlledDave && phoneMode) ? "block" : "none"; // on-screen driver controls: mobile mode only
-      if (playerctl.style.display !== wantCtl) playerctl.style.display = wantCtl;
     }
 
-    function loop() { if (!paused) { update(); updateQuests(); } draw(); requestAnimationFrame(loop); }
+    function loop() {
+      if (world3D) { if (!paused) update3D(); draw3D(); }
+      else { if (!paused) { update(); updateQuests(); } draw(); }
+      const wantCtl = ((controlledDave || world3D) && phoneMode) ? "block" : "none"; // on-screen controls: mobile only
+      if (playerctl.style.display !== wantCtl) playerctl.style.display = wantCtl;
+      requestAnimationFrame(loop);
+    }
     newLevel();
     loop();
   </script>
