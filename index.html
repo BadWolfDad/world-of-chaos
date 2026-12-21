@@ -2249,6 +2249,7 @@
           if (b.eatCD <= 0) {
             for (const o of blocks) {
               if (o === b || o.kind === "chaos" || o.kind === "water" || o.kind === "lava" || o.kind === "coladrop") continue;
+              if (o.controlled) continue; // your controlled Dave is INVINCIBLE to ??? — can't be eaten
               if (b.x < o.x + o.w && b.x + b.w > o.x && b.y < o.y + o.h && b.y + b.h > o.y) {
                 o.dead = true; b.eatCD = 20; playPop(10);
                 if (b.w < 130) { b.x -= 2; b.y -= 2; b.w += 4; b.h += 4; }
@@ -2273,6 +2274,7 @@
             b.vx = b.cdx * 11; b.vy = b.cdy * 11;
             for (const o of blocks) {
               if (o === b || o.kind === "chaos" || o.kind === "water" || o.kind === "lava" || o.kind === "coladrop") continue;
+              if (o.controlled) continue; // ??? can't headbutt your controlled Dave either
               const rx = (o.x + o.w / 2) - ccx, ry = (o.y + o.h / 2) - ccy, rd = Math.hypot(rx, ry) || 1;
               if (rd < b.w * 0.6 + 24) { o.vx += (rx / rd) * 22 / (o.mass || 1); o.vy += (ry / rd) * 22 / (o.mass || 1) - 4; shake = Math.max(shake, 12); b.vx = -(rx / rd) * 6; b.vy = -4; b.modeT = Math.min(b.modeT, 6); }
             }
