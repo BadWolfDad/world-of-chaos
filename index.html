@@ -2861,10 +2861,43 @@
         ctx.restore();
       }
     }
+    // a puffy cumulus cloud built from overlapping white blobs
+    function drawCloud(cx, cy, r) {
+      const puffs = [[0, 0, 1], [0.7, 0.08, 0.78], [-0.7, 0.1, 0.72], [0.35, -0.28, 0.7], [-0.32, -0.22, 0.6], [1.25, 0.18, 0.5], [-1.25, 0.2, 0.46]];
+      ctx.fillStyle = "rgba(255,255,255,0.95)";
+      for (const [dx, dy, pr] of puffs) { ctx.beginPath(); ctx.ellipse(cx + dx * r, cy + dy * r, r * pr, r * pr * 0.72, 0, 0, Math.PI * 2); ctx.fill(); }
+      ctx.fillStyle = "rgba(226,236,247,0.85)"; // soft flat shaded bottom
+      ctx.beginPath(); ctx.ellipse(cx, cy + r * 0.3, r * 1.35, r * 0.42, 0, 0, Math.PI * 2); ctx.fill();
+    }
+    // the Stittsville sky + field, painted behind everything
+    function drawBackground() {
+      const horizon = Math.round(H * 0.6);
+      const sky = ctx.createLinearGradient(0, 0, 0, horizon);
+      sky.addColorStop(0, "#2f74c0"); sky.addColorStop(0.65, "#5b9bd8"); sky.addColorStop(1, "#c2ddf0");
+      ctx.fillStyle = sky; ctx.fillRect(0, 0, W, horizon);
+      const t = Date.now() * 0.000012; // very slow drift
+      const clouds = [[0.12, 0.16, 1.3, 1], [0.55, 0.09, 1.7, 0.7], [0.86, 0.2, 1.1, 1.2], [0.3, 0.42, 1.4, 0.9], [0.72, 0.48, 1.2, 1.1], [0.04, 0.6, 1.0, 1.3], [0.46, 0.72, 0.9, 1.0], [0.92, 0.66, 1.0, 0.8]];
+      for (const [fx, fy, sc, sp] of clouds) {
+        const cx = (((fx + t * sp) % 1.3) + 1.3) % 1.3 * W - 0.15 * W;
+        drawCloud(cx, fy * horizon, 56 * sc);
+      }
+      // distant tree line sitting on the horizon (field below covers the bottoms)
+      ctx.fillStyle = "#2f5d33";
+      for (let x = -20; x < W + 20; x += 16) {
+        const th = 7 + Math.abs(Math.sin(x * 0.07)) * 11 + Math.abs(Math.cos(x * 0.13)) * 6;
+        ctx.beginPath(); ctx.ellipse(x, horizon, 13, th, 0, 0, Math.PI * 2); ctx.fill();
+      }
+      const field = ctx.createLinearGradient(0, horizon, 0, H);
+      field.addColorStop(0, "#7cb342"); field.addColorStop(1, "#3f7a2e");
+      ctx.fillStyle = field; ctx.fillRect(0, horizon, W, H - horizon);
+      ctx.fillStyle = "#4e8b3a"; ctx.fillRect(0, horizon, W, 3); // crisp horizon strip
+    }
     function draw() {
       ctx.clearRect(0, 0, W, H);
       ctx.save();
       if (shake > 0) { ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake); shake *= 0.9; if (shake < 0.5) shake = 0; }
+
+      drawBackground(); // Stittsville sky + field behind everything
 
       // ground line
       ctx.fillStyle = "#2c3e50";
