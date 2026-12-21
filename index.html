@@ -744,12 +744,46 @@
         boxes.push({ x: Math.cos(a) * r, z: Math.sin(a) * r, hw, hd, ht, color: BLDG_COLORS[i % BLDG_COLORS.length], kind: "building", alive: true });
       }
       boxes.push({ x: 0, z: 300, hw: 80, hd: 80, ht: 230, color: "#3a2d5c", kind: "chaos", alive: true, hue: 0 }); // the ??? monolith
-      world3D = { px: 0, pz: 0, py: 0, pvy: 0, dir: 0, grounded: true, eaten: 0, boxes, color: (d && d.color) || "#2ed573" };
+      world3D = { px: 0, pz: 0, py: 0, pvy: 0, dir: 0, pitch: 0, grounded: true, eaten: 0, boxes, color: (d && d.color) || "#2ed573" };
       toast("🧊 You stepped into the ??? world!  (Q / 🚪 to leave)", 200);
       document.getElementById("controls").style.display = "none"; // immersive: tuck the 2D toolbar away
       document.getElementById("rotctl").style.display = "none";
+      silence2DLoops();  // freeze the 2D world's droning sounds while we're away
     }
-    function exit3D() { world3D = null; toast("🌎 Back to World of Chaos!", 120); applyControlMode(); }
+    function exit3D() {
+      world3D = null; toast("🌎 Back to World of Chaos!", 120); applyControlMode();
+      if (music3DNodes && audioCtx) music3DNodes.g.gain.setTargetAtTime(0, audioCtx.currentTime, 0.1); // hush the 3D tune
+      if (document.pointerLockElement) document.exitPointerLock();
+    }
+    function silence2DLoops() { // the 2D update loop isn't running in 3D, so quiet its held drones
+      if (!audioCtx) return;
+      const now = audioCtx.currentTime;
+      for (const n of [musicNodes, jetNodes, heliNodes, goatScreamNodes, alarmNodes]) if (n && n.g) n.g.gain.setTargetAtTime(0, now, 0.08);
+      if (typeof screamGain !== "undefined" && screamGain) screamGain.gain.setTargetAtTime(0, now, 0.08);
+      if (heliNodes && heliNodes.chopGain) heliNodes.chopGain.gain.setTargetAtTime(0, now, 0.08);
+    }
+    // --- dreamy looping music just for the 3D world (its own oscillator, driven by update3D) ---
+    let music3DNodes = null, beat3Tick = 0, beat3Step = 0;
+    const MUSIC3D = [0, 2, 4, 7, 4, 2, 5, 9, 7, 4, 2, 0, 4, 7, 9, 11]; // floaty arpeggio over a wide scale
+    const SCALE3D = [262, 294, 330, 349, 392, 440, 494, 523, 587, 659, 698, 784];
+    function update3DMusic() {
+      if (!audioCtx || !(musicVol > 0)) { if (music3DNodes) music3DNodes.g.gain.setTargetAtTime(0, (audioCtx || {}).currentTime || 0, 0.1); return; }
+      const ac = getAudio();
+      if (!music3DNodes) {
+        const g = ac.createGain(); g.gain.value = 0; g.connect(masterGain);
+        const o = ac.createOscillator(); o.type = "triangle"; o.frequency.value = SCALE3D[0]; o.connect(g); o.start();
+        music3DNodes = { g, o };
+      }
+      const vol = 0.05 * BOOM_VOLUME * musicVol;
+      if (++beat3Tick >= 12) { // slow, spacey tempo
+        beat3Tick = 0; beat3Step = (beat3Step + 1) % MUSIC3D.length;
+        music3DNodes.o.frequency.setValueAtTime(SCALE3D[MUSIC3D[beat3Step]], ac.currentTime);
+        music3DNodes.g.gain.setTargetAtTime(vol, ac.currentTime, 0.04);
+        music3DNodes.g.gain.setTargetAtTime(vol * 0.3, ac.currentTime + 0.3, 0.2); // gentle pluck decay
+        if (beat3Step % 4 === 0) playKick();
+        if (beat3Step % 8 === 4) playHat();
+      }
+    }
     function eat3D() { // chomp the nearest cube you're facing (buildings & the ??? can't be eaten)
       const w = world3D; if (!w) return;
       let best = null, bd = 150;
@@ -846,7 +880,7 @@
       }
     }
     function draw3D() {
-      const w = world3D, horizon = H * 0.5, focal = W * 0.9, eye = w.py + P3.EYE;
+      const w = world3D, horizon = H * 0.5 + (w.pitch || 0), focal = W * 0.9, eye = w.py + P3.EYE;
       const sky = ctx.createLinearGradient(0, 0, 0, horizon);
       sky.addColorStop(0, "#2f74c0"); sky.addColorStop(1, "#bcd9ef");
       ctx.fillStyle = sky; ctx.fillRect(0, 0, W, horizon);
@@ -1557,15 +1591,23 @@
       if (mode === "grab") canvas.style.cursor = "grab";
     }
     canvas.addEventListener("mousedown", (e) => {
+      if (world3D) { if (!phoneMode && document.pointerLockElement !== canvas) canvas.requestPointerLock(); return; } // 3D: click grabs the mouse for looking around
       if (e.button === 2) { mouse.x = e.clientX; mouse.y = e.clientY; rightDown = true; return; }
       if (phoneMode) phoneDown(e.clientX, e.clientY); else pointerPress(e.clientX, e.clientY);
     });
     canvas.addEventListener("mousemove", (e) => {
+      if (world3D) { // 3D mouse-look while the pointer is locked (PC only — no mouse on mobile)
+        if (document.pointerLockElement === canvas) {
+          world3D.dir += e.movementX * 0.0026;
+          world3D.pitch = Math.max(-H * 0.32, Math.min(H * 0.32, (world3D.pitch || 0) - e.movementY * 2.0));
+        }
+        return;
+      }
       if (radialOpen) { mouse.x = e.clientX; mouse.y = e.clientY; updateRadial(e.clientX, e.clientY); return; } // mouse steers the tool wheel
       if (phoneMode) { mouse.x = e.clientX; mouse.y = e.clientY; phoneMove(e.clientX, e.clientY); }             // track the cursor for previews
       else pointerMove(e.clientX, e.clientY);
     });
-    addEventListener("mouseup", (e) => { if (e.button === 2) { rightDown = false; return; } if (phoneMode) phoneUp(e.clientX, e.clientY); else pointerRelease(); });
+    addEventListener("mouseup", (e) => { if (world3D) return; if (e.button === 2) { rightDown = false; return; } if (phoneMode) phoneUp(e.clientX, e.clientY); else pointerRelease(); });
     canvas.addEventListener("contextmenu", (e) => e.preventDefault()); // let right-click be a game control
     addEventListener("keydown", (e) => {
       const k = e.key.toLowerCase();
@@ -3434,7 +3476,7 @@
     }
 
     function loop() {
-      if (world3D) { if (!paused) update3D(); draw3D(); }
+      if (world3D) { if (!paused) { update3D(); update3DMusic(); } draw3D(); }
       else { if (!paused) { update(); updateQuests(); } draw(); }
       const wantCtl = ((controlledDave || world3D) && phoneMode) ? "block" : "none"; // on-screen controls: mobile only
       if (playerctl.style.display !== wantCtl) playerctl.style.display = wantCtl;
