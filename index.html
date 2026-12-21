@@ -730,124 +730,157 @@
 
     // ======================= THE ??? 3D WORLD =======================
     const CUBE_COLORS = ["#ff4757", "#ffa502", "#feca57", "#2ed573", "#1e90ff", "#a55eea", "#ff6fcf", "#5bd1d7"];
-    function enter3D(d, chaos) { // step through the ??? into a first-person dimension
-      const cubes = [];
-      for (let i = 0; i < 26; i++) { // scatter colourful cubes to walk among + eat
-        const a = Math.random() * Math.PI * 2, r = 120 + Math.random() * 900;
-        cubes.push({ x: Math.cos(a) * r, z: Math.sin(a) * r, size: 50 + Math.random() * 40, color: CUBE_COLORS[i % CUBE_COLORS.length], alive: true });
+    const BLDG_COLORS = ["#8d99ae", "#b56576", "#6d7b8d", "#9a7b4f", "#5e81ac", "#a3907d"];
+    const P3 = { MV: 6, TURN: 0.045, GRAV: 0.6, JUMP: 12, PR: 24, PH: 50, EYE: 55 }; // move/turn/gravity/jump/radius/height/eye
+    function enter3D(d) { // step through the ??? into a first-person dimension
+      const boxes = [];
+      for (let i = 0; i < 22; i++) { // colourful cubes to walk among, climb and eat
+        const a = Math.random() * Math.PI * 2, r = 150 + Math.random() * 850, s = 44 + Math.random() * 36;
+        boxes.push({ x: Math.cos(a) * r, z: Math.sin(a) * r, hw: s / 2, hd: s / 2, ht: s, color: CUBE_COLORS[i % CUBE_COLORS.length], kind: "cube", alive: true });
       }
-      world3D = {
-        px: 0, pz: 0, dir: 0,      // you start at the centre looking forward
-        eaten: 0, cubes,
-        chaos: { x: 0, z: 420, size: 150, spin: 0, hue: 0 }, // the ??? looms in the distance
-        color: (d && d.color) || "#2ed573",
-      };
+      for (let i = 0; i < 9; i++) { // a little city of buildings in a ring
+        const a = (i / 9) * Math.PI * 2 + Math.random() * 0.4, r = 420 + Math.random() * 520;
+        const hw = 55 + Math.random() * 55, hd = 55 + Math.random() * 55, ht = 180 + Math.random() * 360;
+        boxes.push({ x: Math.cos(a) * r, z: Math.sin(a) * r, hw, hd, ht, color: BLDG_COLORS[i % BLDG_COLORS.length], kind: "building", alive: true });
+      }
+      boxes.push({ x: 0, z: 300, hw: 80, hd: 80, ht: 230, color: "#3a2d5c", kind: "chaos", alive: true, hue: 0 }); // the ??? monolith
+      world3D = { px: 0, pz: 0, py: 0, pvy: 0, dir: 0, grounded: true, eaten: 0, boxes, color: (d && d.color) || "#2ed573" };
       toast("🧊 You stepped into the ??? world!  (Q / 🚪 to leave)", 200);
       document.getElementById("controls").style.display = "none"; // immersive: tuck the 2D toolbar away
       document.getElementById("rotctl").style.display = "none";
     }
     function exit3D() { world3D = null; toast("🌎 Back to World of Chaos!", 120); applyControlMode(); }
-    function eat3D() { // chomp the nearest cube you're facing
+    function eat3D() { // chomp the nearest cube you're facing (buildings & the ??? can't be eaten)
       const w = world3D; if (!w) return;
       let best = null, bd = 150;
-      for (const c of w.cubes) {
-        if (!c.alive) continue;
-        const dx = c.x - w.px, dz = c.z - w.pz, dist = Math.hypot(dx, dz);
-        const fwd = dx * Math.sin(w.dir) + dz * Math.cos(w.dir); // in front of me?
-        if (dist < bd && fwd > 0) { bd = dist; best = c; }
+      for (const b of w.boxes) {
+        if (!b.alive || b.kind !== "cube") continue;
+        const dx = b.x - w.px, dz = b.z - w.pz, dist = Math.hypot(dx, dz);
+        const fwd = dx * Math.sin(w.dir) + dz * Math.cos(w.dir);
+        if (dist < bd && fwd > 0) { bd = dist; best = b; }
       }
       if (best) { best.alive = false; w.eaten++; playPop(6); }
     }
     function update3D() {
       const w = world3D; if (!w) return;
-      const MV = 6, TURN = 0.045;
       let fwd = 0, turn = 0;
       if (keys["w"] || keys["arrowup"]) fwd += 1;
       if (keys["s"] || keys["arrowdown"]) fwd -= 1;
       if (keys["a"] || keys["arrowleft"]) turn -= 1;
       if (keys["d"] || keys["arrowright"]) turn += 1;
       fwd += touchCtl.ly; turn += touchCtl.lx; // joystick: up = forward, sideways = turn
-      w.dir += turn * TURN;
-      w.px += Math.sin(w.dir) * fwd * MV;
-      w.pz += Math.cos(w.dir) * fwd * MV;
-      const lim = 1100; w.px = Math.max(-lim, Math.min(lim, w.px)); w.pz = Math.max(-lim, Math.min(lim, w.pz));
-      w.chaos.spin += 0.04; w.chaos.hue = (w.chaos.hue + 2) % 360;
+      w.dir += turn * P3.TURN;
+      // --- horizontal move with wall collision (boxes you're not standing on top of block you) ---
+      let nx = w.px + Math.sin(w.dir) * fwd * P3.MV;
+      let nz = w.pz + Math.cos(w.dir) * fwd * P3.MV;
+      for (const b of w.boxes) {
+        if (!b.alive) continue;
+        if (w.py >= b.ht - 2) continue;                 // we're on top of (or above) it — walk freely
+        const minX = b.x - b.hw - P3.PR, maxX = b.x + b.hw + P3.PR, minZ = b.z - b.hd - P3.PR, maxZ = b.z + b.hd + P3.PR;
+        if (nx > minX && nx < maxX && nz > minZ && nz < maxZ) {
+          const pL = nx - minX, pR = maxX - nx, pU = nz - minZ, pD = maxZ - nz, m = Math.min(pL, pR, pU, pD);
+          if (m === pL) nx = minX; else if (m === pR) nx = maxX; else if (m === pU) nz = minZ; else nz = maxZ;
+        }
+      }
+      const lim = 1500; w.px = Math.max(-lim, Math.min(lim, nx)); w.pz = Math.max(-lim, Math.min(lim, nz));
+      // --- jump + gravity + landing on tops ---
+      if ((keys[" "] || touchCtl.jump) && w.grounded) { w.pvy = P3.JUMP; w.grounded = false; }
+      w.pvy -= P3.GRAV; w.py += w.pvy;
+      let support = 0; // highest box top we're standing over (or the ground)
+      for (const b of w.boxes) {
+        if (!b.alive) continue;
+        if (w.px > b.x - b.hw - P3.PR && w.px < b.x + b.hw + P3.PR && w.pz > b.z - b.hd - P3.PR && w.pz < b.z + b.hd + P3.PR) {
+          if (b.ht > support && w.py >= b.ht - 26) support = b.ht;
+        }
+      }
+      if (w.py <= support) { w.py = support; w.pvy = 0; w.grounded = true; } else { w.grounded = false; }
+      for (const b of w.boxes) if (b.kind === "chaos") b.hue = (b.hue + 2) % 360;
+    }
+    // project a world point (x,y up, z) to screen
+    function proj3(wx, wy, wz, w, horizon, focal, eye) {
+      const dx = wx - w.px, dy = wy - eye, dz = wz - w.pz;
+      const cz = dx * Math.sin(w.dir) + dz * Math.cos(w.dir);
+      if (cz < 18) return null;
+      const cx = dx * Math.cos(w.dir) - dz * Math.sin(w.dir);
+      return { x: W / 2 + (cx / cz) * focal, y: horizon - (dy / cz) * focal, cz };
+    }
+    function shade3(hex, f) {
+      const n = parseInt(hex.slice(1), 16); let r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+      return "rgb(" + (Math.min(255, r * f) | 0) + "," + (Math.min(255, g * f) | 0) + "," + (Math.min(255, b * f) | 0) + ")";
+    }
+    function drawWindows3(ps, b) { // bilinear grid of windows across a face [TL,TR,BR,BL]
+      const [TL, TR, BR, BL] = ps, cols = Math.max(2, Math.round(b.hw / 34)), rows = Math.max(2, Math.round(b.ht / 64));
+      ctx.fillStyle = "rgba(150,205,255,0.45)";
+      const at = (u, v) => { const tx = TL.x + (TR.x - TL.x) * u, ty = TL.y + (TR.y - TL.y) * u, bx = BL.x + (BR.x - BL.x) * u, by = BL.y + (BR.y - BL.y) * u; return { x: tx + (bx - tx) * v, y: ty + (by - ty) * v }; };
+      for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+        const a = at((c + 0.25) / cols, (r + 0.25) / rows), bb = at((c + 0.75) / cols, (r + 0.25) / rows), cc = at((c + 0.75) / cols, (r + 0.72) / rows), dd = at((c + 0.25) / cols, (r + 0.72) / rows);
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(bb.x, bb.y); ctx.lineTo(cc.x, cc.y); ctx.lineTo(dd.x, dd.y); ctx.closePath(); ctx.fill();
+      }
+    }
+    function drawBox3(b, w, horizon, focal, eye) {
+      const x0 = b.x - b.hw, x1 = b.x + b.hw, z0 = b.z - b.hd, z1 = b.z + b.hd, h = b.ht, faces = [];
+      if (w.px > x1) faces.push({ c: [[x1, h, z0], [x1, h, z1], [x1, 0, z1], [x1, 0, z0]], f: 0.7 });
+      else if (w.px < x0) faces.push({ c: [[x0, h, z1], [x0, h, z0], [x0, 0, z0], [x0, 0, z1]], f: 0.7 });
+      if (w.pz > z1) faces.push({ c: [[x1, h, z1], [x0, h, z1], [x0, 0, z1], [x1, 0, z1]], f: 0.88 });
+      else if (w.pz < z0) faces.push({ c: [[x0, h, z0], [x1, h, z0], [x1, 0, z0], [x0, 0, z0]], f: 0.88 });
+      if (eye > h) faces.push({ c: [[x0, h, z0], [x1, h, z0], [x1, h, z1], [x0, h, z1]], f: 1.18, top: true });
+      const drawn = [];
+      for (const face of faces) {
+        const ps = face.c.map(p => proj3(p[0], p[1], p[2], w, horizon, focal, eye));
+        if (ps.some(p => !p)) continue;
+        face.ps = ps; face.depth = (ps[0].cz + ps[1].cz + ps[2].cz + ps[3].cz) / 4; drawn.push(face);
+      }
+      drawn.sort((a, b2) => b2.depth - a.depth);
+      for (const face of drawn) {
+        ctx.fillStyle = shade3(b.color, face.f);
+        ctx.beginPath(); ctx.moveTo(face.ps[0].x, face.ps[0].y);
+        for (let i = 1; i < 4; i++) ctx.lineTo(face.ps[i].x, face.ps[i].y);
+        ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = "rgba(0,0,0,0.3)"; ctx.lineWidth = 1.2; ctx.stroke();
+        if (b.kind === "building" && !face.top) drawWindows3(face.ps, b);
+        if (b.kind === "chaos" && !face.top) {
+          const cx = (face.ps[0].x + face.ps[1].x + face.ps[2].x + face.ps[3].x) / 4, cy = (face.ps[0].y + face.ps[1].y + face.ps[2].y + face.ps[3].y) / 4;
+          const sz = Math.hypot(face.ps[0].x - face.ps[1].x, face.ps[0].y - face.ps[1].y);
+          ctx.fillStyle = "hsl(" + b.hue + " 90% 60%)"; ctx.font = "bold " + Math.max(12, sz * 0.6) + "px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("?", cx, cy);
+        }
+      }
     }
     function draw3D() {
-      const w = world3D, horizon = H * 0.5, focal = W * 0.9, eye = 60;
-      // sky
+      const w = world3D, horizon = H * 0.5, focal = W * 0.9, eye = w.py + P3.EYE;
       const sky = ctx.createLinearGradient(0, 0, 0, horizon);
       sky.addColorStop(0, "#2f74c0"); sky.addColorStop(1, "#bcd9ef");
       ctx.fillStyle = sky; ctx.fillRect(0, 0, W, horizon);
-      // ground
       const gnd = ctx.createLinearGradient(0, horizon, 0, H);
       gnd.addColorStop(0, "#5aa23a"); gnd.addColorStop(1, "#356b24");
       ctx.fillStyle = gnd; ctx.fillRect(0, horizon, W, H - horizon);
-      // perspective ground grid (lines rushing to the horizon)
-      ctx.strokeStyle = "rgba(255,255,255,0.12)"; ctx.lineWidth = 1;
-      for (let gx = -1200; gx <= 1200; gx += 150) { // "vertical" lines
-        const dx = gx, p0 = project3D(dx, 0, -eye, w, horizon, focal, 20), p1 = project3D(dx, 2000, -eye, w, horizon, focal, 20);
-        if (p0 && p1) { ctx.beginPath(); ctx.moveTo(p0.sx, p0.sy); ctx.lineTo(p1.sx, p1.sy); ctx.stroke(); }
+      // perspective ground grid
+      ctx.strokeStyle = "rgba(255,255,255,0.1)"; ctx.lineWidth = 1;
+      for (let g = -1500; g <= 1500; g += 150) {
+        let a = proj3(g, 0, -1500, w, horizon, focal, eye), b = proj3(g, 0, 1500, w, horizon, focal, eye);
+        if (a && b) { ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); }
+        a = proj3(-1500, 0, g, w, horizon, focal, eye); b = proj3(1500, 0, g, w, horizon, focal, eye);
+        if (a && b) { ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); }
       }
-      // gather everything with depth, draw far -> near
-      const items = [];
-      for (const c of w.cubes) if (c.alive) items.push({ kind: "cube", c });
-      items.push({ kind: "chaos" });
-      for (const it of items) {
-        const o = it.kind === "cube" ? it.c : w.chaos;
-        const p = project3D(o.x, o.z, 0, w, horizon, focal, o.size);
-        if (p) it.p = p; else it.p = null;
-      }
-      items.filter(it => it.p).sort((a, b) => b.p.cz - a.p.cz).forEach(it => {
-        const p = it.p;
-        if (it.kind === "cube") drawCube3D(p, it.c.color);
-        else drawChaos3D(p, w.chaos);
-      });
-      // first-person Dave hands (two little coloured blocks at the bottom)
+      // all boxes, far -> near (painter's algorithm)
+      const vis = w.boxes.filter(b => b.alive).map(b => ({ b, d: (b.x - w.px) * (b.x - w.px) + (b.z - w.pz) * (b.z - w.pz) }));
+      vis.sort((p, q) => q.d - p.d);
+      for (const { b } of vis) drawBox3(b, w, horizon, focal, eye);
+      // first-person Dave hands
       ctx.fillStyle = w.color;
-      ctx.fillRect(W * 0.18, H - 70, 70, 70);
-      ctx.fillRect(W * 0.82 - 70, H - 70, 70, 70);
+      ctx.fillRect(W * 0.16, H - 64, 66, 64); ctx.fillRect(W * 0.84 - 66, H - 64, 66, 64);
       // crosshair + HUD
-      ctx.strokeStyle = "rgba(255,255,255,0.8)"; ctx.lineWidth = 3;
+      ctx.strokeStyle = "rgba(255,255,255,0.85)"; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.moveTo(W / 2 - 12, H / 2); ctx.lineTo(W / 2 + 12, H / 2); ctx.moveTo(W / 2, H / 2 - 12); ctx.lineTo(W / 2, H / 2 + 12); ctx.stroke();
-      ctx.fillStyle = "rgba(20,24,34,0.6)"; ctx.fillRect(10, 10, 220, 34);
+      ctx.fillStyle = "rgba(20,24,34,0.6)"; ctx.fillRect(10, 10, 230, 34);
       ctx.fillStyle = "#ffe08a"; ctx.font = "bold 18px Arial"; ctx.textAlign = "left"; ctx.textBaseline = "middle";
       ctx.fillText("🧊 ??? WORLD   cubes: " + w.eaten, 20, 28);
-      if (toastT > 0) { // re-use the toast banner in here too
+      if (toastT > 0) {
         toastT--; ctx.globalAlpha = Math.min(1, toastT / 30);
         ctx.font = "bold 22px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
         const tw = ctx.measureText(toastMsg).width + 40;
         ctx.fillStyle = "rgba(20,24,34,0.85)"; ctx.fillRect(W / 2 - tw / 2, H * 0.78 - 24, tw, 48);
         ctx.fillStyle = "#ffe08a"; ctx.fillText(toastMsg, W / 2, H * 0.78); ctx.globalAlpha = 1;
       }
-    }
-    // project a world point (x,z on the ground, y up) into screen space
-    function project3D(x, z, y, w, horizon, focal, size) {
-      const dx = x - w.px, dz = z - w.pz;
-      const camZ = dx * Math.sin(w.dir) + dz * Math.cos(w.dir); // depth
-      if (camZ < 24) return null;                                // behind / too close
-      const camX = dx * Math.cos(w.dir) - dz * Math.sin(w.dir);  // left-right
-      const sx = W / 2 + (camX / camZ) * focal;
-      const groundY = horizon + (60 / camZ) * focal;             // where the ground point lands
-      const scr = (size / camZ) * focal;                         // on-screen size
-      return { sx, sy: groundY, cz: camZ, scr };
-    }
-    function drawCube3D(p, color) {
-      const s = p.scr, x = p.sx - s / 2, top = p.sy - s;
-      ctx.fillStyle = color; ctx.fillRect(x, top, s, s);          // front face
-      ctx.fillStyle = "rgba(0,0,0,0.25)"; ctx.fillRect(x, top, s, s * 0.18); // top shade
-      ctx.strokeStyle = "rgba(0,0,0,0.35)"; ctx.lineWidth = 2; ctx.strokeRect(x, top, s, s);
-    }
-    function drawChaos3D(p, chaos) {
-      const R = p.scr * 0.6, cx = p.sx, cy = p.sy - R;
-      ctx.save(); ctx.translate(cx, cy); ctx.rotate(chaos.spin);
-      ctx.fillStyle = "hsl(" + chaos.hue + " 90% 56%)"; ctx.strokeStyle = "hsl(" + ((chaos.hue + 180) % 360) + " 90% 28%)"; ctx.lineWidth = 5; ctx.lineJoin = "round";
-      ctx.beginPath();
-      const spikes = 9;
-      for (let i = 0; i < spikes * 2; i++) { const rr = (i % 2 === 0) ? R : R * 0.5; const a = (Math.PI * i) / spikes; (i === 0 ? ctx.moveTo : ctx.lineTo).call(ctx, Math.cos(a) * rr, Math.sin(a) * rr); }
-      ctx.closePath(); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = "#fff"; ctx.font = "bold " + (R * 0.8) + "px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("?", 0, 0);
-      ctx.restore();
     }
     // ================================================================
 
