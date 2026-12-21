@@ -797,16 +797,17 @@
     }
     function update3D() {
       const w = world3D; if (!w) return;
-      let fwd = 0, turn = 0;
+      let fwd = 0, strafe = 0, turn = 0;
       if (keys["w"] || keys["arrowup"]) fwd += 1;
       if (keys["s"] || keys["arrowdown"]) fwd -= 1;
-      if (keys["a"] || keys["arrowleft"]) turn -= 1;
-      if (keys["d"] || keys["arrowright"]) turn += 1;
-      fwd += touchCtl.ly; turn += touchCtl.lx; // joystick: up = forward, sideways = turn
-      w.dir += turn * P3.TURN;
+      if (keys["a"] || keys["arrowleft"]) strafe -= 1;   // A/D now step sideways...
+      if (keys["d"] || keys["arrowright"]) strafe += 1;
+      fwd += touchCtl.ly; turn += touchCtl.lx; // joystick: up = forward, sideways = turn (mobile has no mouse)
+      w.dir += turn * P3.TURN;                 // ...turning is the mouse (PC) or joystick (mobile)
       // --- horizontal move with wall collision (boxes you're not standing on top of block you) ---
-      let nx = w.px + Math.sin(w.dir) * fwd * P3.MV;
-      let nz = w.pz + Math.cos(w.dir) * fwd * P3.MV;
+      const sinD = Math.sin(w.dir), cosD = Math.cos(w.dir);
+      let nx = w.px + (sinD * fwd + cosD * strafe) * P3.MV;
+      let nz = w.pz + (cosD * fwd - sinD * strafe) * P3.MV;
       for (const b of w.boxes) {
         if (!b.alive) continue;
         if (w.py >= b.ht - 2) continue;                 // we're on top of (or above) it — walk freely
@@ -1598,8 +1599,8 @@
     canvas.addEventListener("mousemove", (e) => {
       if (world3D) { // 3D mouse-look while the pointer is locked (PC only — no mouse on mobile)
         if (document.pointerLockElement === canvas) {
-          world3D.dir += e.movementX * 0.0026;
-          world3D.pitch = Math.max(-H * 0.32, Math.min(H * 0.32, (world3D.pitch || 0) - e.movementY * 2.0));
+          world3D.dir += e.movementX * 0.003;
+          world3D.pitch = Math.max(-H * 0.46, Math.min(H * 0.46, (world3D.pitch || 0) - e.movementY * 2.4));
         }
         return;
       }
