@@ -2766,6 +2766,21 @@
         else if (cap.kind === "gravgun" && (held !== cap || !rightDown)) { b.captured = false; b.capturedBy = null; }
       }
 
+      // put a SOUL on a DAVE (just touch them) -> a Dave YOU can drive around
+      let soulFuse = null;
+      for (const s of blocks) {
+        if (s.kind !== "soul" || s.dead) continue;
+        for (const dv of blocks) {
+          if (dv.kind !== "dave" || dv.dead || dv.controlled) continue;
+          if (s.x < dv.x + dv.w && s.x + s.w > dv.x && s.y < dv.y + dv.h && s.y + s.h > dv.y) { soulFuse = { s, dv }; break; }
+        }
+        if (soulFuse) break;
+      }
+      if (soulFuse) {
+        addObject(soulFuse.dv.x + soulFuse.dv.w / 2, soulFuse.dv.y + soulFuse.dv.h / 2, "controldave");
+        soulFuse.dv.dead = true; soulFuse.s.dead = true; playPop(6);
+      }
+
       // remove everything that got swallowed or faded away (and any glue it made)
       if (blocks.some(b => b.dead)) {
         for (const b of blocks) if (b.dead && b.kind === "block") stats.destroyed++; // count cleared blocks
