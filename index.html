@@ -831,13 +831,17 @@
       if (w.py <= support) { w.py = support; w.pvy = 0; w.grounded = true; } else { w.grounded = false; }
       for (const b of w.boxes) if (b.kind === "chaos") b.hue = (b.hue + 2) % 360;
     }
-    // project a world point (x,y up, z) to screen
-    function proj3(wx, wy, wz, w, horizon, focal, eye) {
+    // project a world point (x,y up, z) to screen — full yaw + pitch camera
+    function proj3(wx, wy, wz, w, focal, eye) {
       const dx = wx - w.px, dy = wy - eye, dz = wz - w.pz;
-      const cz = dx * Math.sin(w.dir) + dz * Math.cos(w.dir);
-      if (cz < 18) return null;
-      const cx = dx * Math.cos(w.dir) - dz * Math.sin(w.dir);
-      return { x: W / 2 + (cx / cz) * focal, y: horizon - (dy / cz) * focal, cz };
+      const sy = Math.sin(w.dir), cyw = Math.cos(w.dir);
+      const cz = dx * sy + dz * cyw;                 // depth after turning (yaw)
+      const cx = dx * cyw - dz * sy;                 // left-right after yaw
+      const p = w.pitch || 0, sp = Math.sin(p), cp = Math.cos(p);
+      const cyv = dy * cp - cz * sp;                 // up-down after looking up/down (pitch)
+      const cz2 = dy * sp + cz * cp;                 // depth after pitch
+      if (cz2 < 18) return null;                     // behind the camera
+      return { x: W / 2 + (cx / cz2) * focal, y: H / 2 - (cyv / cz2) * focal, cz: cz2 };
     }
     function shade3(hex, f) {
       const n = parseInt(hex.slice(1), 16); let r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
@@ -852,16 +856,17 @@
         ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(bb.x, bb.y); ctx.lineTo(cc.x, cc.y); ctx.lineTo(dd.x, dd.y); ctx.closePath(); ctx.fill();
       }
     }
-    function drawBox3(b, w, horizon, focal, eye) {
+    function drawBox3(b, w, focal, eye) {
       const x0 = b.x - b.hw, x1 = b.x + b.hw, z0 = b.z - b.hd, z1 = b.z + b.hd, h = b.ht, faces = [];
       if (w.px > x1) faces.push({ c: [[x1, h, z0], [x1, h, z1], [x1, 0, z1], [x1, 0, z0]], f: 0.7 });
       else if (w.px < x0) faces.push({ c: [[x0, h, z1], [x0, h, z0], [x0, 0, z0], [x0, 0, z1]], f: 0.7 });
       if (w.pz > z1) faces.push({ c: [[x1, h, z1], [x0, h, z1], [x0, 0, z1], [x1, 0, z1]], f: 0.88 });
       else if (w.pz < z0) faces.push({ c: [[x0, h, z0], [x1, h, z0], [x1, 0, z0], [x0, 0, z0]], f: 0.88 });
-      if (eye > h) faces.push({ c: [[x0, h, z0], [x1, h, z0], [x1, h, z1], [x0, h, z1]], f: 1.18, top: true });
+      if (eye > h) faces.push({ c: [[x0, h, z0], [x1, h, z0], [x1, h, z1], [x0, h, z1]], f: 1.18, top: true });     // roof when you're above it
+      else faces.push({ c: [[x0, 0, z0], [x1, 0, z0], [x1, 0, z1], [x0, 0, z1]], f: 0.5, top: true });              // underside when you look up at a tall one
       const drawn = [];
       for (const face of faces) {
-        const ps = face.c.map(p => proj3(p[0], p[1], p[2], w, horizon, focal, eye));
+        const ps = face.c.map(p => proj3(p[0], p[1], p[2], w, focal, eye));
         if (ps.some(p => !p)) continue;
         face.ps = ps; face.depth = (ps[0].cz + ps[1].cz + ps[2].cz + ps[3].cz) / 4; drawn.push(face);
       }
@@ -881,8 +886,9 @@
       }
     }
     function draw3D() {
-      const w = world3D, horizon = H * 0.5 + (w.pitch || 0), focal = W * 0.9, eye = w.py + P3.EYE;
-      const skyH = Math.max(0, Math.min(H, horizon)); // horizon can go off-screen when looking fully up/down
+      const w = world3D, focal = W * 0.9, eye = w.py + P3.EYE;
+      const horizonY = H / 2 + Math.tan(w.pitch || 0) * focal; // where the ground meets the sky on screen (moves with pitch)
+      const skyH = Math.max(0, Math.min(H, horizonY));          // off-screen when looking fully up/down
       const sky = ctx.createLinearGradient(0, 0, 0, Math.max(2, skyH));
       sky.addColorStop(0, "#2f74c0"); sky.addColorStop(1, "#bcd9ef");
       ctx.fillStyle = sky; ctx.fillRect(0, 0, W, skyH);
@@ -892,15 +898,15 @@
       // perspective ground grid
       ctx.strokeStyle = "rgba(255,255,255,0.1)"; ctx.lineWidth = 1;
       for (let g = -1500; g <= 1500; g += 150) {
-        let a = proj3(g, 0, -1500, w, horizon, focal, eye), b = proj3(g, 0, 1500, w, horizon, focal, eye);
+        let a = proj3(g, 0, -1500, w, focal, eye), b = proj3(g, 0, 1500, w, focal, eye);
         if (a && b) { ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); }
-        a = proj3(-1500, 0, g, w, horizon, focal, eye); b = proj3(1500, 0, g, w, horizon, focal, eye);
+        a = proj3(-1500, 0, g, w, focal, eye); b = proj3(1500, 0, g, w, focal, eye);
         if (a && b) { ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); }
       }
       // all boxes, far -> near (painter's algorithm)
       const vis = w.boxes.filter(b => b.alive).map(b => ({ b, d: (b.x - w.px) * (b.x - w.px) + (b.z - w.pz) * (b.z - w.pz) }));
       vis.sort((p, q) => q.d - p.d);
-      for (const { b } of vis) drawBox3(b, w, horizon, focal, eye);
+      for (const { b } of vis) drawBox3(b, w, focal, eye);
       // first-person Dave hands
       ctx.fillStyle = w.color;
       ctx.fillRect(W * 0.16, H - 64, 66, 64); ctx.fillRect(W * 0.84 - 66, H - 64, 66, 64);
@@ -1601,7 +1607,7 @@
       if (world3D) { // 3D mouse-look while the pointer is locked (PC only — no mouse on mobile)
         if (document.pointerLockElement === canvas) {
           world3D.dir += e.movementX * 0.003;
-          world3D.pitch = Math.max(-H * 0.85, Math.min(H * 0.85, (world3D.pitch || 0) - e.movementY * 2.6));
+          world3D.pitch = Math.max(-1.5, Math.min(1.5, (world3D.pitch || 0) - e.movementY * 0.004)); // radians: full up/down look
         }
         return;
       }
