@@ -105,6 +105,7 @@
     <button id="gumballBtn" class="btn">🔴 GUMBALL</button>
     <button id="fireworkBtn" class="btn">🎆 FIREWORK</button>
     <button id="satelliteBtn" class="btn">🛸 SATELLITE</button>
+    <button id="grinderBtn" class="btn">⚙️ GRINDER</button>
     <button id="gunBtn" class="btn">🔫 GRAV GUN</button>
     <button id="jetBtn" class="btn">🚀 JET</button>
     <button id="squareBtn" class="btn">🟦 ADD SQUARE</button>
@@ -205,6 +206,7 @@
     const gumballBtn = document.getElementById("gumballBtn");
     const fireworkBtn = document.getElementById("fireworkBtn");
     const satelliteBtn = document.getElementById("satelliteBtn");
+    const grinderBtn = document.getElementById("grinderBtn");
     const gunBtn = document.getElementById("gunBtn");
     const jetBtn = document.getElementById("jetBtn");
     const squareBtn = document.getElementById("squareBtn");
@@ -597,6 +599,8 @@
       if (kind === "gumball") { w = 18; h = 18; mass = 0.6; }       // a pink ball; splats into a pink pancake on contact
       if (kind === "firework") { w = 10; h = 22; mass = 0.5; }      // a rocket that flies up and bursts into sparks
       if (kind === "satellite") { w = 52; h = 26; mass = 0.6; }     // a flying dish that zaps things into liquid
+      if (kind === "grinder") { w = 76; h = 76; mass = 9; }         // grey machine: funnel in, Dave eggs out the left, colour balls out the right
+      if (kind === "orb") { w = 22; h = 22; mass = 0.5; }           // a colour ball the grinder spits out (can't be shredded; Dave eats them)
       const sm = sizeMult[kind] || 1; w *= sm; h *= sm; // MODEL editor per-asset size
       const obj = {
         x: x - w / 2, y: y - h / 2, w, h,
@@ -609,6 +613,8 @@
       if (kind === "virus") { obj.color = "#a55eea"; obj.hopCD = 18 + Math.floor(Math.random() * 28); obj.legPhase = Math.random() * 6; } // purple alien phage
       if (kind === "satellite") { obj.color = "#9aa6b2"; obj.satState = "scan"; obj.satTarget = null; obj.vx = (Math.random() - 0.5) * 2; obj.vy = (Math.random() - 0.5) * 1.5; } // flying zapper
       if (kind === "gumballmachine") obj.color = "#e23b4e"; // red machine
+      if (kind === "grinder") { obj.color = "#8a9099"; obj.gear = 0; obj.spinBoost = 0; obj.feedCD = 0; } // grey, idle-spinning gears
+      if (kind === "orb") { obj.color = colors[Math.floor(Math.random() * colors.length)]; obj.restitution = 0.6; } // bouncy colour ball
       if (kind === "gumball") { obj.color = GUMBALL_COLORS[Math.floor(Math.random() * GUMBALL_COLORS.length)]; obj.arm = 8; } // a candy-coloured ball; armed after a few frames
       if (kind === "firework") { obj.vy = -9.5; obj.vx = (Math.random() - 0.5) * 1.5; obj.fuse = 42 + Math.floor(Math.random() * 18); obj.color = FIREWORK_COLORS[Math.floor(Math.random() * FIREWORK_COLORS.length)]; } // launches upward
       if (kind === "gravgun") { obj.aim = -Math.PI / 2; obj.angle = -Math.PI / 2; obj.beamHold = null; obj.beamDist = 120; }
@@ -656,6 +662,24 @@
         const a = Math.random() * Math.PI * 2, sp = 2 + Math.random() * 4.5;
         bits.push({ x: cx, y: cy, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 2.5, size: 5 + Math.random() * 6, color: col, shape: "triangle", spin: (Math.random() - 0.5) * 0.55, rot: Math.random() * 6 });
       }
+    }
+
+    // the GRINDER: what it can chew (not balls, not itself, not Daves, not liquids)
+    function canShred(o) {
+      return o && !o.dead && !o.captured && !o.vined && !o.zapped &&
+        o.kind !== "grinder" && o.kind !== "orb" && o.kind !== "dave" &&
+        o.kind !== "water" && o.kind !== "lava" && o.kind !== "coladrop" && o.kind !== "gumsplat";
+    }
+    function shredInGrinder(g, o) {
+      burstPieces(o.x + o.w / 2, o.y + o.h / 2, o.color || "#9aa6b2", 10); // sparks fly from the funnel
+      o.dead = true; playPop(5);
+      g.spinBoost = 16; g.feedCD = 10;                 // gears whir faster for a moment
+      const eggX = g.x - 8, eggY = g.y + g.h * 0.52;   // a Dave egg crawls out the LEFT pipe
+      const egg = addObject(eggX, eggY, "dave");
+      if (egg) { egg.vx = -2.4; egg.vy = -1.2; }
+      const orbX = g.x + g.w + 8, orbY = g.y + g.h * 0.44; // a colour ball spits out the RIGHT half-pipe
+      const orb = addObject(orbX, orbY, "orb");
+      if (orb) { orb.vx = 3.6; orb.vy = -3.4; }
     }
 
     // the infected host bursts: triangle pieces fly out + VIRUS_BABIES new viruses hatch (and the spent phage pops too)
@@ -1035,6 +1059,57 @@
       ctx.fillRect(-globeR * 0.5, globeCy - globeR - h * 0.03, globeR, h * 0.05);
     }
 
+    // a little cog/gear silhouette, spinning by `rot`
+    function drawGear(cx, cy, r, rot, col) {
+      ctx.save(); ctx.translate(cx, cy); ctx.rotate(rot);
+      ctx.fillStyle = col;
+      const teeth = 8, step = Math.PI / teeth;
+      ctx.beginPath();
+      for (let i = 0; i < teeth * 2; i++) {
+        const rr = (i % 2 === 0) ? r : r * 0.78, a = i * step;
+        i === 0 ? ctx.moveTo(Math.cos(a) * rr, Math.sin(a) * rr) : ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+      }
+      ctx.closePath(); ctx.fill();
+      ctx.fillStyle = "#4a4f57"; ctx.beginPath(); ctx.arc(0, 0, r * 0.34, 0, Math.PI * 2); ctx.fill(); // hub
+      ctx.fillStyle = "#2b2f35"; ctx.beginPath(); ctx.arc(0, 0, r * 0.14, 0, Math.PI * 2); ctx.fill(); // axle
+      ctx.restore();
+    }
+    // THE GRINDER: grey cube, funnel on top, 3 gears, a full pipe on the left + a half-pipe chute on the right
+    function drawGrinder(w, h, gear) {
+      const bodyC = "#8a9099", dark = "#565b63", light = "#a7adb5";
+      // LEFT full pipe — the Dave-egg exit (a proper round pipe)
+      const pipeR = h * 0.17, pipeLen = w * 0.4, pipeCy = h * 0.16;
+      ctx.fillStyle = "#6c727a"; ctx.fillRect(-w / 2 - pipeLen, pipeCy - pipeR, pipeLen, pipeR * 2);
+      ctx.fillStyle = "#7c828a"; ctx.fillRect(-w / 2 - pipeLen, pipeCy - pipeR, pipeLen, pipeR * 0.5); // top shine
+      ctx.fillStyle = "#565b63"; ctx.beginPath(); ctx.ellipse(-w / 2 - pipeLen, pipeCy, pipeR * 0.5, pipeR, 0, 0, Math.PI * 2); ctx.fill(); // rim
+      ctx.fillStyle = "#23262b"; ctx.beginPath(); ctx.ellipse(-w / 2 - pipeLen, pipeCy, pipeR * 0.28, pipeR * 0.72, 0, 0, Math.PI * 2); ctx.fill(); // hole
+      // RIGHT half-pipe — the ball chute (a U-trough tilting down and out)
+      const chuteW = w * 0.42, chuteR = h * 0.15, drop = h * 0.1, cy = -h * 0.02;
+      ctx.fillStyle = "#6c727a";
+      ctx.beginPath(); ctx.moveTo(w / 2, cy - chuteR); ctx.lineTo(w / 2 + chuteW, cy - chuteR + drop);
+      ctx.lineTo(w / 2 + chuteW, cy + chuteR + drop); ctx.lineTo(w / 2, cy + chuteR); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = "#4f545b"; // hollow of the half-pipe
+      ctx.beginPath(); ctx.moveTo(w / 2, cy); ctx.lineTo(w / 2 + chuteW, cy + drop);
+      ctx.lineTo(w / 2 + chuteW, cy + chuteR + drop); ctx.lineTo(w / 2, cy + chuteR); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = dark; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(w / 2, cy - chuteR); ctx.lineTo(w / 2 + chuteW, cy - chuteR + drop); ctx.stroke();
+      // BODY — grey cube
+      ctx.fillStyle = bodyC; ctx.fillRect(-w / 2, -h / 2, w, h);
+      ctx.fillStyle = light; ctx.fillRect(-w / 2, -h / 2, w, h * 0.12);
+      ctx.strokeStyle = dark; ctx.lineWidth = 3; ctx.strokeRect(-w / 2, -h / 2, w, h);
+      // FUNNEL on top (wide trapezoid narrowing into the body)
+      const fTopY = -h / 2 - h * 0.34, fTopHalf = w * 0.44, fBotHalf = w * 0.13;
+      ctx.fillStyle = "#9aa0a8";
+      ctx.beginPath(); ctx.moveTo(-fTopHalf, fTopY); ctx.lineTo(fTopHalf, fTopY);
+      ctx.lineTo(fBotHalf, -h / 2); ctx.lineTo(-fBotHalf, -h / 2); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = dark; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = "#23262b"; ctx.beginPath(); ctx.ellipse(0, fTopY, fTopHalf * 0.98, h * 0.05, 0, 0, Math.PI * 2); ctx.fill(); // dark mouth
+      // 3 GEARS on the face
+      drawGear(-w * 0.2, h * 0.0, h * 0.17, gear, "#cdd2d8");
+      drawGear(w * 0.21, -h * 0.16, h * 0.12, -gear * 1.4, "#b6bcc3");
+      drawGear(w * 0.12, h * 0.22, h * 0.14, gear * 1.15, "#c2c8ce");
+    }
+
     // draw a flat pancake with a quarter-sized pat of butter sitting on top
     function drawPancake(w, h) {
       ctx.fillStyle = "#cf9b4e";                       // pancake-coloured flat square
@@ -1393,6 +1468,7 @@
       gumballBtn.classList.toggle("active", m === "spawn" && spawnKind === "gumballmachine");
       fireworkBtn.classList.toggle("active", m === "spawn" && spawnKind === "firework");
       satelliteBtn.classList.toggle("active", m === "spawn" && spawnKind === "satellite");
+      grinderBtn.classList.toggle("active", m === "spawn" && spawnKind === "grinder");
       gunBtn.classList.toggle("active", m === "spawn" && spawnKind === "gravgun");
       jetBtn.classList.toggle("active", m === "spawn" && spawnKind === "jet");
       squareBtn.classList.toggle("active", m === "spawn" && spawnKind === "block");
@@ -1422,6 +1498,7 @@
     gumballBtn.addEventListener("click", () => setMode("spawn", "gumballmachine"));
     fireworkBtn.addEventListener("click", () => setMode("spawn", "firework"));
     satelliteBtn.addEventListener("click", () => setMode("spawn", "satellite"));
+    grinderBtn.addEventListener("click", () => setMode("spawn", "grinder"));
     gunBtn.addEventListener("click", () => setMode("spawn", "gravgun"));
     jetBtn.addEventListener("click", () => setMode("spawn", "jet"));
     let squareHoldTimer = null, squareHeld = false;
@@ -1734,6 +1811,7 @@
       { icon: "🔴", act: () => setMode("spawn", "gumballmachine") },
       { icon: "🎆", act: () => setMode("spawn", "firework") },
       { icon: "🛸", act: () => setMode("spawn", "satellite") },
+      { icon: "⚙️", act: () => setMode("spawn", "grinder") },
       { icon: "🔫", act: () => setMode("spawn", "gravgun") },
       { icon: "🚀", act: () => setMode("spawn", "jet") },
       { icon: "🟦", act: () => setMode("spawn", "block") },
@@ -2294,6 +2372,24 @@
           b.vx = 0; b.vy = 0; b.angle = ang; b.spin = 0;
           continue;
         }
+        if (b.kind === "grinder") { // grey machine: whatever drops in the funnel becomes a Dave egg (left) + a colour ball (right)
+          b.angle = 0; b.spin = 0;                         // a machine stays upright
+          b.gear = (b.gear || 0) + 0.12 + (b.spinBoost > 0 ? 0.5 : 0); // gears idle, whir when shredding
+          if (b.spinBoost > 0) b.spinBoost--;
+          if (b.feedCD > 0) b.feedCD--;
+          else {
+            const fx = b.x + b.w / 2, mouthHalf = b.w * 0.3;
+            for (const o of blocks) {                      // anything falling into the funnel mouth gets chewed
+              if (o === b || !canShred(o)) continue;
+              const ocx = o.x + o.w / 2, ocy = o.y + o.h / 2;
+              if (Math.abs(ocx - fx) < mouthHalf + o.w * 0.3 && ocy > b.y - o.h * 0.6 && ocy < b.y + b.h * 0.45) {
+                shredInGrinder(b, o);
+                break;                                     // one bite per frame
+              }
+            }
+          }
+          // falls through to normal gravity/collision so it rests on the floor
+        }
         if (b.kind === "satellite") { // a flying dish: drift around, zap the nearest thing, slurp up the liquid
           b.vx += (Math.random() - 0.5) * 0.3; b.vy += (Math.random() - 0.5) * 0.3;
           b.vx = Math.max(-2.2, Math.min(2.2, b.vx)); b.vy = Math.max(-2, Math.min(2, b.vy));
@@ -2419,6 +2515,11 @@
             if (b.x < o.x + o.w && b.x + b.w > o.x && b.y < o.y + o.h && b.y + b.h > o.y) {
               if ((b.scale || 1) < 1 && o.kind === "block" && !o.dead) { // small Dave EATS squares instantly and grows
                 o.dead = true; b.eaten = (b.eaten || 0) + 1; growDave(b);
+                continue;
+              }
+              if (o.kind === "orb" && !o.dead) { // Dave gobbles the grinder's colour balls (and grows if still small)
+                burstPieces(o.x + o.w / 2, o.y + o.h / 2, o.color || "#fff", 6);
+                o.dead = true; b.eaten = (b.eaten || 0) + 1; if ((b.scale || 1) < 1) growDave(b); playPop(4);
                 continue;
               }
               if (b.floating) { b.floating = false; fell = true; }   // hit while floating -> he drops
@@ -3358,6 +3459,12 @@
           drawPancake(b.w, b.h);
         } else if (b.kind === "gumballmachine") {
           drawGumballMachine(b.w, b.h);
+        } else if (b.kind === "grinder") {
+          drawGrinder(b.w, b.h, b.gear || 0);
+        } else if (b.kind === "orb") {
+          ctx.fillStyle = b.color; ctx.beginPath(); ctx.arc(0, 0, b.w / 2, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = "rgba(0,0,0,0.25)"; ctx.lineWidth = 1.5; ctx.stroke();
+          ctx.fillStyle = "rgba(255,255,255,0.6)"; ctx.beginPath(); ctx.arc(-b.w * 0.16, -b.h * 0.16, b.w * 0.16, 0, Math.PI * 2); ctx.fill(); // shine
         } else if (b.kind === "gumball") {
           ctx.fillStyle = b.color; ctx.beginPath(); ctx.arc(0, 0, b.w / 2, 0, Math.PI * 2); ctx.fill();
           ctx.fillStyle = "rgba(255,255,255,0.5)"; ctx.beginPath(); ctx.arc(-b.w * 0.15, -b.h * 0.15, b.w * 0.14, 0, Math.PI * 2); ctx.fill(); // shine
