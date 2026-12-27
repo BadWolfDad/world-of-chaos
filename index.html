@@ -1635,6 +1635,24 @@
       dishes.push({ x: x, y: y, dir: dir, state: "scan", target: null });
     }
 
+    // start tracking a grabbed object so the throw velocity reads clean (no stale fling)
+    function startGrab(o, x, y) {
+      if (!o) return;
+      o.px = x - o.w / 2; o.py = y - o.h / 2; // remember where the mouse grabbed it
+      o.dragVx = 0; o.dragVy = 0;             // no leftover throw from a previous grab
+    }
+    // follow the mouse while held, and build a smooth throw velocity from how far the
+    // MOUSE moved (not the physics-moved position) so releasing it glides instead of
+    // stopping dead. The smoothing keeps your momentum even if you pause for a frame.
+    function dragFollow(o) {
+      const nx = mouse.x - o.w / 2, ny = mouse.y - o.h / 2;
+      const ivx = nx - (o.px ?? nx), ivy = ny - (o.py ?? ny); // this frame's mouse move
+      o.dragVx = (o.dragVx ?? 0) * 0.35 + ivx * 0.65;
+      o.dragVy = (o.dragVy ?? 0) * 0.35 + ivy * 0.65;
+      o.vx = o.dragVx; o.vy = o.dragVy;       // this is the velocity it flings with on release
+      o.px = nx; o.py = ny;
+      o.x = nx; o.y = ny;
+    }
     // shared pointer logic — used by BOTH mouse and touch
     function pointerPress(x, y) {
       mouse.x = x; mouse.y = y;
@@ -1684,10 +1702,10 @@
           const d = Math.hypot(x - (b.x + b.w / 2), y - (b.y + b.h / 2));
           if (d < bestDist) { bestDist = d; best = b; }
         }
-        if (best && best.kind === "gumballmachine") { best.grabX = x; best.grabY = y; held = best; canvas.style.cursor = "grabbing"; return; } // tap = dispense, drag = move
+        if (best && best.kind === "gumballmachine") { best.grabX = x; best.grabY = y; startGrab(best, x, y); held = best; canvas.style.cursor = "grabbing"; return; } // tap = dispense, drag = move
         if (best && best.kind === "gumsplat") { best.grabX = x; best.grabY = y; held = best; canvas.style.cursor = "grabbing"; return; } // grab the gum; moving it pops it
         if (best && (best.kind === "gravgun" || best.kind === "jet")) held = (held === best ? null : best);
-        else held = best;
+        else { held = best; startGrab(best, x, y); }
         canvas.style.cursor = "grabbing";
       }
     }
@@ -2856,18 +2874,12 @@
           if (Math.hypot(mouse.x - (held.grabX ?? mouse.x), mouse.y - (held.grabY ?? mouse.y)) > 6) { popGumSplat(held); held = null; }
         } else if (held.kind === "gumballmachine") { // only start dragging once you actually move (a tap dispenses on release)
           if (Math.hypot(mouse.x - (held.grabX ?? mouse.x), mouse.y - (held.grabY ?? mouse.y)) > 6) {
-            const nx = mouse.x - held.w / 2, ny = mouse.y - held.h / 2;
-            held.vx = nx - held.x; held.vy = ny - held.y;
-            held.x = nx; held.y = ny;
+            dragFollow(held);
           }
         } else if (held.stuck) {
           // glued down by gum — can't drag it (pop its splat to free it)
         } else {
-          const nx = mouse.x - held.w / 2;
-          const ny = mouse.y - held.h / 2;
-          held.vx = nx - held.x;
-          held.vy = ny - held.y;
-          held.x = nx; held.y = ny;
+          dragFollow(held);
         }
       }
 
