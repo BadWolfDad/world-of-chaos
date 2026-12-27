@@ -613,7 +613,7 @@
       if (kind === "virus") { obj.color = "#a55eea"; obj.hopCD = 18 + Math.floor(Math.random() * 28); obj.legPhase = Math.random() * 6; } // purple alien phage
       if (kind === "satellite") { obj.color = "#9aa6b2"; obj.satState = "scan"; obj.satTarget = null; obj.vx = (Math.random() - 0.5) * 2; obj.vy = (Math.random() - 0.5) * 1.5; } // flying zapper
       if (kind === "gumballmachine") obj.color = "#e23b4e"; // red machine
-      if (kind === "grinder") { obj.color = "#8a9099"; obj.gear = 0; obj.spinBoost = 0; obj.feedCD = 0; } // grey, idle-spinning gears
+      if (kind === "grinder") { obj.color = "#8a9099"; obj.gear = 0; obj.spinBoost = 0; obj.feedCD = 0; obj.spitQueue = []; obj.spitTimer = 0; } // grey, idle-spinning gears
       if (kind === "orb") { obj.color = colors[Math.floor(Math.random() * colors.length)]; obj.restitution = 0.6; } // bouncy colour ball
       if (kind === "gumball") { obj.color = GUMBALL_COLORS[Math.floor(Math.random() * GUMBALL_COLORS.length)]; obj.arm = 8; } // a candy-coloured ball; armed after a few frames
       if (kind === "firework") { obj.vy = -9.5; obj.vx = (Math.random() - 0.5) * 1.5; obj.fuse = 42 + Math.floor(Math.random() * 18); obj.color = FIREWORK_COLORS[Math.floor(Math.random() * FIREWORK_COLORS.length)]; } // launches upward
@@ -670,16 +670,45 @@
         o.kind !== "grinder" && o.kind !== "orb" && o.kind !== "dave" &&
         o.kind !== "water" && o.kind !== "lava" && o.kind !== "coladrop" && o.kind !== "gumsplat";
     }
+    // what's INSIDE something — the grinder dribbles these out the right side one-per-second
+    // instead of a single colour ball. Returns a list of kinds, or null if it's hollow.
+    function insidesOf(o) {
+      if (o.kind === "cola") {                          // a can is full of fizz
+        const n = 5 + Math.floor(Math.random() * 3);   // 5 to 7 fizz drops
+        const list = [];
+        for (let i = 0; i < n; i++) list.push("coladrop");
+        return list;
+      }
+      return null;                                      // nothing inside: makes a colour ball
+    }
+    // spit one thing out of the grinder's RIGHT half-pipe
+    function spitFromGrinder(g, kind) {
+      const sx = g.x + g.w + 8, sy = g.y + g.h * 0.44;
+      let it;
+      if (kind === "coladrop") {                        // fizz drops aren't made by addObject
+        it = { x: sx - 5, y: sy - 5, w: 10, h: 10, vx: 3.2, vy: -3.2,
+               angle: 0, spin: 0, color: "#5a3a1a", mass: 0.3, emoji: null, kind: "coladrop", stuck: [] };
+        blocks.push(it);
+      } else {
+        it = addObject(sx, sy, kind);
+        if (it) { it.vx = 3.6; it.vy = -3.4; }
+      }
+      return it;
+    }
     function shredInGrinder(g, o) {
       burstPieces(o.x + o.w / 2, o.y + o.h / 2, o.color || "#9aa6b2", 10); // sparks fly from the funnel
+      const inside = insidesOf(o);                      // grab the contents BEFORE it's gone
       o.dead = true; playPop(5);
       g.spinBoost = 16; g.feedCD = 10;                 // gears whir faster for a moment
-      const eggX = g.x - 8, eggY = g.y + g.h * 0.52;   // a Dave egg crawls out the LEFT pipe
+      const eggX = g.x - 8, eggY = g.y + g.h * 0.52;   // a Dave egg crawls out the LEFT pipe (always, like normal)
       const egg = addObject(eggX, eggY, "dave");
       if (egg) { egg.vx = -2.4; egg.vy = -1.2; }
-      const orbX = g.x + g.w + 8, orbY = g.y + g.h * 0.44; // a colour ball spits out the RIGHT half-pipe
-      const orb = addObject(orbX, orbY, "orb");
-      if (orb) { orb.vx = 3.6; orb.vy = -3.4; }
+      if (inside && inside.length) {                    // had stuff inside: dribble it out one per second
+        g.spitQueue = (g.spitQueue || []).concat(inside);
+        if (!g.spitTimer) g.spitTimer = 1;             // first one comes right away
+      } else {                                          // hollow: a single colour ball out the RIGHT half-pipe
+        spitFromGrinder(g, "orb");
+      }
     }
 
     // the infected host bursts: triangle pieces fly out + VIRUS_BABIES new viruses hatch (and the spent phage pops too)
@@ -2376,6 +2405,16 @@
           b.angle = 0; b.spin = 0;                         // a machine stays upright
           b.gear = (b.gear || 0) + 0.12 + (b.spinBoost > 0 ? 0.5 : 0); // gears idle, whir when shredding
           if (b.spinBoost > 0) b.spinBoost--;
+          // dribble out whatever was INSIDE the last thing we ground, one per second
+          if (b.spitQueue && b.spitQueue.length) {
+            if (b.spitTimer > 0) b.spitTimer--;
+            if (b.spitTimer <= 0) {
+              spitFromGrinder(b, b.spitQueue.shift());
+              b.spinBoost = Math.max(b.spinBoost, 6);  // a little whir on each spit
+              playPop(3);
+              b.spitTimer = 60;                         // ~1 second until the next one
+            }
+          }
           if (b.feedCD > 0) b.feedCD--;
           else {
             const fx = b.x + b.w / 2, mouthHalf = b.w * 0.3;
