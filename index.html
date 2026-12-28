@@ -256,7 +256,8 @@
     let spawnKind = "goat"; // which object the spawn tool drops
     // ===== DAVE knobs + per-asset sizes (tweak live in the MODEL editor) =====
     let DAVE_SPEED = 1.8, DAVE_EGG = 3, DAVE_RARE = 0.1;
-    let daveSmart = false; // 🧠 Intelligence extra: googly eyes, chases & leaps at the cursor, chatters & screams
+    let daveSmart = false; // 🧠 Intelligence extra: googly eyes, chatter, chases the cursor ONLY when provoked
+    const DAVE_INTEREST = 420; // ~7s of chasing the cursor after you throw something at him (then he gets bored)
     const DAVE_CTRL_SPEED = 3.4, DAVE_JUMP = 4.4; // when YOU drive a soul-Dave with WASD / the joystick
     let controlledDave = null, ctrlSeq = 0;       // the Dave you're steering + a "who's newest" counter
     const keys = {};                              // held keyboard keys (lowercased)
@@ -438,6 +439,58 @@
         b.sayCD = 160 + Math.floor(Math.random() * 220);
         if (b.screamCD <= 0) { playDaveScream(0.6); b.screamCD = 40; }
       }
+    }
+    // 🧠 something thrown AT a smart Dave wakes up his curiosity — now he'll chase the cursor
+    function wakeDaveInterest(d) {
+      const was = (d.interest || 0);
+      d.interest = DAVE_INTEREST;
+      if (was <= 0) { // he JUST got curious — react
+        if (!d.say) d.say = { text: ["Hey!", "Ooh!", "Catch!", "Again!", "Game on!"][Math.floor(Math.random() * 5)], t: 60 };
+        if ((d.screamCD || 0) <= 0) { playDaveScream(0.9); d.screamCD = 24; }
+      }
+    }
+    // a smart Dave can mess with the on-screen buttons when he bumps into one
+    function daveTouchButtons(b) {
+      b.btnCD = (b.btnCD || 0) - 1;
+      if (b.btnCD > 0) return;
+      b.btnCD = 20; // only look every 1/3 second (getBoundingClientRect isn't free)
+      const btns = document.querySelectorAll(".btn, #phoneToggle");
+      for (const el of btns) {
+        const q = el.getBoundingClientRect();
+        if (q.width === 0 || q.height === 0) continue;  // skip hidden buttons (no size)
+        if (b.x + b.w > q.left && b.x < q.right && b.y + b.h > q.top && b.y < q.bottom) {
+          el.click();                                   // Dave presses it!
+          b.btnCD = 220;                                // ...then leaves that button alone for a few seconds
+          if (!b.say) b.say = { text: "Press!", t: 50 };
+          if ((b.screamCD || 0) <= 0) { playDaveScream(0.7); b.screamCD = 24; }
+          break;
+        }
+      }
+    }
+    // a smart Dave keeps strolling (and can un-pause the game) even while everything else is frozen
+    function pausedDaveStep(b) {
+      if (b.kind !== "dave" || b.egg) return;
+      if (b.controlled && b === controlledDave) return;
+      const floor = H - 20;
+      const cx = b.x + b.w / 2, feetY = b.y + b.h;
+      const groundAt = (px) => {
+        if (feetY >= floor - 3) return true;
+        for (const o of blocks) { if (o === b || o.kind === "dave" || o.kind === "water" || o.kind === "lava" || o.kind === "coladrop") continue; if (px > o.x && px < o.x + o.w && feetY >= o.y - 6 && feetY <= o.y + 14) return true; }
+        return false;
+      };
+      if (b.dir === undefined) b.dir = 1;
+      if (b.x <= 0) b.dir = 1; if (b.x + b.w >= W) b.dir = -1;
+      const onGround = groundAt(cx);
+      const aheadX = b.dir > 0 ? b.x + b.w + 4 : b.x - 4;
+      if (onGround && !groundAt(aheadX)) b.dir = -b.dir;
+      b.vy += GRAVITY;
+      b.vx = b.dir * DAVE_SPEED;
+      b.x += b.vx; b.y += b.vy;
+      if (b.y + b.h > floor) { b.y = floor - b.h; b.vy = 0; }
+      if (b.x < 0) { b.x = 0; b.dir = 1; } if (b.x + b.w > W) { b.x = W - b.w; b.dir = -1; }
+      b.spin = 0; b.angle = 0;
+      daveBrain(b);
+      if (Math.random() < 0.004) { if (!b.say) b.say = { text: "Un-pause!", t: 70 }; playDaveScream(0.8); togglePause(); } // he gets bored of the freeze
     }
     // rounded-rect path (used for speech bubbles)
     function rr(x, y, w, h, r) {
@@ -1654,6 +1707,12 @@
           b.vy = -4; b.vx = (dx / dist) * 5; b.jumpT = 20;
           if (Math.random() < 0.5) playBleat();
         }
+        if (b.kind === "dave" && daveSmart && !b.egg && dist < 430) { // 🧠 a smart Dave bolts from the bang
+          b.flee = 90; b.fleeFrom = mx;                 // run away from where it banged
+          b.vy = -3.2; b.vx = (dx / dist) * 5; b.floating = false;
+          if (!b.say) b.say = { text: "AAH!", t: 50 };
+          if ((b.screamCD || 0) <= 0) { playDaveScream(1); b.screamCD = 20; }
+        }
       }
     }
 
@@ -2642,23 +2701,41 @@
             return false;
           };
           const onGround = groundAt(cx);
+          let smartHandled = false;
           if (daveSmart) {
-            // 🧠 a mind of his own: chase the cursor and LEAP at it (same jump height as when you drive him)
-            const want = (mouse.x > cx + 8) ? 1 : (mouse.x < cx - 8) ? -1 : (b.dir || 1);
-            b.dir = want;
-            const near = Math.abs(mouse.x - cx) < b.w * 0.5;
-            b.vx = near ? b.vx * 0.6 : want * Math.max(DAVE_SPEED, 2.8);  // slow to a stop once he reaches you
-            const wantsUp = mouse.y < b.y + b.h * 0.2;                     // cursor is up around/above his head
-            const overHim = Math.abs(mouse.x - cx) < 150;
-            if (onGround && b.vy >= -0.5 && wantsUp && overHim) {          // jump AT the cursor
-              b.vy = -DAVE_JUMP;
-              if ((b.screamCD || 0) <= 0) { playDaveScream(0.5); b.screamCD = 22; }
+            if ((b.flee || 0) > 0) {
+              // 💥 RUN from the bang — sprint away and panic-hop
+              b.flee--;
+              const away = (cx < (b.fleeFrom ?? cx)) ? -1 : 1;
+              b.dir = away;
+              b.vx = away * Math.max(DAVE_SPEED, 3.6);
+              if (onGround && b.vy >= -0.5 && Math.random() < 0.1) b.vy = -DAVE_JUMP * 0.8;
+              b.floating = false; b.wasGrounded = onGround; b.spin = 0; b.angle = 0;
+              smartHandled = true;
+            } else if ((b.interest || 0) > 0) {
+              // 🧠 provoked! chase the cursor and LEAP at it (same jump height as when you drive him)
+              b.interest--;
+              const want = (mouse.x > cx + 8) ? 1 : (mouse.x < cx - 8) ? -1 : (b.dir || 1);
+              b.dir = want;
+              const near = Math.abs(mouse.x - cx) < b.w * 0.5;
+              b.vx = near ? b.vx * 0.6 : want * Math.max(DAVE_SPEED, 2.8);  // slow to a stop once he reaches you
+              const wantsUp = mouse.y < b.y + b.h * 0.2;                     // cursor is up around/above his head
+              const overHim = Math.abs(mouse.x - cx) < 150;
+              if (onGround && b.vy >= -0.5 && wantsUp && overHim) {          // jump AT the cursor
+                b.vy = -DAVE_JUMP;
+                if ((b.screamCD || 0) <= 0) { playDaveScream(0.5); b.screamCD = 22; }
+              }
+              // did he actually TOUCH the cursor? then he stays interested (keeps playing)
+              const touched = mouse.x > b.x - 6 && mouse.x < b.x + b.w + 6 && mouse.y > b.y - 6 && mouse.y < b.y + b.h + 6;
+              if (touched) { b.interest = DAVE_INTEREST; if (!b.say) b.say = { text: "Gotcha!", t: 55 }; if ((b.screamCD || 0) <= 0) { playDaveScream(0.9); b.screamCD = 30; } }
+              b.floating = false;                                            // real gravity (no edge-hover) so he can land & jump
+              b.wasGrounded = onGround;
+              b.spin = 0; b.angle = 0;
+              smartHandled = true;
             }
-            b.floating = false;                                            // real gravity (no edge-hover) so he can land & jump
-            b.wasGrounded = onGround;
-            b.spin = 0; b.angle = 0;
-            daveBrain(b);
-          } else {
+          }
+          if (!smartHandled) {
+            // bored (or not smart): wander on his own
             const aheadX = b.dir > 0 ? b.x + b.w + 4 : b.x - 4;
             if (onGround && !groundAt(aheadX)) b.dir = -b.dir;              // reached a real ledge -> switch directions
             if (!fell && !onGround && b.wasGrounded && Math.abs(b.vy) < 2.5) b.floating = true; // stepped off solid ground -> start floating
@@ -2668,6 +2745,7 @@
             b.vx = b.dir * DAVE_SPEED;
             b.spin = 0; b.angle = 0; // stays upright
           }
+          if (daveSmart) { daveBrain(b); daveTouchButtons(b); } // chatter + press any button he bumps into
         }
         if (b.kind === "chaos") {
           // ??? — a morphing menace with a bit of EVERY ability
@@ -2888,6 +2966,11 @@
               b.vx += (j / b.mass) * nx; b.vy += (j / b.mass) * ny;
               // only pop on a HARD hit, and never more than MAX_POPS at once
               if (vn > POP_THRESHOLD && popsThisFrame < MAX_POPS) { playPop(vn); popsThisFrame++; }
+              // 🧠 something thrown AT a smart Dave wakes up his interest in the cursor
+              if (daveSmart && vn > 3) {
+                if (a.kind === "dave" && !a.egg && b.kind !== "dave") wakeDaveInterest(a);
+                else if (b.kind === "dave" && !b.egg && a.kind !== "dave") wakeDaveInterest(b);
+              }
             }
             // cola drops glue onto whatever they bump into
             if (a.kind === "coladrop") stickTo(a, b);
@@ -3731,7 +3814,11 @@
 
     function loop() {
       if (world3D) { if (!paused) { update3D(); update3DMusic(); } draw3D(); }
-      else { if (!paused) { update(); updateQuests(); } draw(); }
+      else {
+        if (!paused) { update(); updateQuests(); }
+        else if (daveSmart) { for (const b of blocks) pausedDaveStep(b); } // smart Daves keep strolling while paused
+        draw();
+      }
       const wantCtl = ((controlledDave || world3D) && phoneMode) ? "block" : "none"; // on-screen controls: mobile only
       if (playerctl.style.display !== wantCtl) playerctl.style.display = wantCtl;
       requestAnimationFrame(loop);
