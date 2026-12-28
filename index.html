@@ -147,6 +147,7 @@
     <div class="srow"><span>🏃 Speed</span><input id="mdSpeed" type="range" min="1" max="60" value="18"></div>
     <div class="srow"><span>🥚 Egg&nbsp;sec</span><input id="mdEgg" type="range" min="1" max="10" value="3"></div>
     <div class="srow"><span>🎨 Rare&nbsp;%</span><input id="mdRare" type="range" min="0" max="100" value="10"></div>
+    <div class="srow"><span>🧠 Intelligence</span><button id="mdSmart" class="btn" style="padding:2px 12px">OFF</button></div>
   </div>
   <button id="phoneToggle" class="btn">📱 PHONE</button>
   <div id="playerctl">
@@ -255,6 +256,7 @@
     let spawnKind = "goat"; // which object the spawn tool drops
     // ===== DAVE knobs + per-asset sizes (tweak live in the MODEL editor) =====
     let DAVE_SPEED = 1.8, DAVE_EGG = 3, DAVE_RARE = 0.1;
+    let daveSmart = false; // 🧠 Intelligence extra: googly eyes, chases & leaps at the cursor, chatters & screams
     const DAVE_CTRL_SPEED = 3.4, DAVE_JUMP = 4.4; // when YOU drive a soul-Dave with WASD / the joystick
     let controlledDave = null, ctrlSeq = 0;       // the Dave you're steering + a "who's newest" counter
     const keys = {};                              // held keyboard keys (lowercased)
@@ -404,6 +406,48 @@
       g.gain.exponentialRampToValueAtTime(0.0001, now + 0.13);
       o.connect(g); g.connect(masterGain);
       o.start(now); o.stop(now + 0.14);
+    }
+    // 🧠 a smart Dave's own goofy little scream — a quick warbly yelp that's different every time
+    function playDaveScream(intensity) {
+      const ac = getAudio(), now = ac.currentTime;
+      const dur = 0.16 + Math.random() * 0.22;
+      const base = 420 + Math.random() * 540;                 // squeaky, varies each yelp
+      const o = ac.createOscillator(); o.type = Math.random() < 0.5 ? "square" : "triangle";
+      o.frequency.setValueAtTime(base, now);
+      o.frequency.exponentialRampToValueAtTime(base * (1.5 + Math.random()), now + dur * 0.4); // yelp UP
+      o.frequency.exponentialRampToValueAtTime(Math.max(80, base * 0.65), now + dur);          // ...then down
+      const lfo = ac.createOscillator(); lfo.type = "sine"; lfo.frequency.value = 28 + Math.random() * 34;
+      const lfoGain = ac.createGain(); lfoGain.gain.value = 55;
+      lfo.connect(lfoGain); lfoGain.connect(o.frequency);     // the cartoon warble
+      const g = ac.createGain();
+      const vol = Math.max(0.0003, 0.1 * BOOM_VOLUME * screamVol * (0.5 + (intensity || 0.5)));
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.exponentialRampToValueAtTime(vol, now + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      o.connect(g); g.connect(masterGain);
+      o.start(now); o.stop(now + dur + 0.02); lfo.start(now); lfo.stop(now + dur + 0.02);
+    }
+    // a smart Dave's chatter: every so often, pop up a speech bubble (with a little yelp)
+    const DAVE_SAYINGS = ["Hi!", "Catch me!", "Weee!", "Boop!", "I'm Dave!", "Look!", "Hehe!", "Over here!", "Jump!", "Hello!", "😄", "Yoink!", "Wheee!", "Boing!"];
+    function daveBrain(b) {
+      b.sayCD = (b.sayCD || 0) - 1;
+      b.screamCD = (b.screamCD || 0) - 1;
+      if (b.say) { b.say.t--; if (b.say.t <= 0) b.say = null; }
+      if (b.sayCD <= 0 && !b.say && Math.random() < 0.007) {
+        b.say = { text: DAVE_SAYINGS[Math.floor(Math.random() * DAVE_SAYINGS.length)], t: 80 + Math.floor(Math.random() * 70) };
+        b.sayCD = 160 + Math.floor(Math.random() * 220);
+        if (b.screamCD <= 0) { playDaveScream(0.6); b.screamCD = 40; }
+      }
+    }
+    // rounded-rect path (used for speech bubbles)
+    function rr(x, y, w, h, r) {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.arcTo(x + w, y, x + w, y + h, r);
+      ctx.arcTo(x + w, y + h, x, y + h, r);
+      ctx.arcTo(x, y + h, x, y, r);
+      ctx.arcTo(x, y, x + w, y, r);
+      ctx.closePath();
     }
     let jetNodes = null;
     function updateJetDrone(active) { // a steady jet-engine hum while flying planes exist
@@ -1575,6 +1619,8 @@
     document.getElementById("mdSize").addEventListener("input", e => { sizeMult[mdKind] = e.target.value / 100; });
     document.getElementById("mdEgg").addEventListener("input", e => { DAVE_EGG = +e.target.value; });
     document.getElementById("mdRare").addEventListener("input", e => { DAVE_RARE = e.target.value / 100; });
+    const mdSmart = document.getElementById("mdSmart");
+    mdSmart.addEventListener("click", () => { daveSmart = !daveSmart; mdSmart.textContent = daveSmart ? "ON" : "OFF"; mdSmart.classList.toggle("active", daveSmart); });
     // ---- phone / computer controls toggle ----
     document.getElementById("phoneToggle").addEventListener("click", () => { phoneMode = !phoneMode; applyControlMode(); });
     masterSlider.addEventListener("input", () => { masterVolume = masterSlider.value / 100; muteBtn.textContent = masterVolume > 0 ? "🔇 MUTE" : "🔊 UNMUTE"; applyMaster(); });
@@ -2596,14 +2642,32 @@
             return false;
           };
           const onGround = groundAt(cx);
-          const aheadX = b.dir > 0 ? b.x + b.w + 4 : b.x - 4;
-          if (onGround && !groundAt(aheadX)) b.dir = -b.dir;              // reached a real ledge -> switch directions
-          if (!fell && !onGround && b.wasGrounded && Math.abs(b.vy) < 2.5) b.floating = true; // stepped off solid ground -> start floating
-          if (onGround) b.floating = false;
-          if (b.floating && Math.abs(b.vy) < 2.5) b.vy = 0;              // hover; never from spawning in air or standing on another Dave
-          b.wasGrounded = onGround;
-          b.vx = b.dir * DAVE_SPEED;
-          b.spin = 0; b.angle = 0; // stays upright
+          if (daveSmart) {
+            // 🧠 a mind of his own: chase the cursor and LEAP at it (same jump height as when you drive him)
+            const want = (mouse.x > cx + 8) ? 1 : (mouse.x < cx - 8) ? -1 : (b.dir || 1);
+            b.dir = want;
+            const near = Math.abs(mouse.x - cx) < b.w * 0.5;
+            b.vx = near ? b.vx * 0.6 : want * Math.max(DAVE_SPEED, 2.8);  // slow to a stop once he reaches you
+            const wantsUp = mouse.y < b.y + b.h * 0.2;                     // cursor is up around/above his head
+            const overHim = Math.abs(mouse.x - cx) < 150;
+            if (onGround && b.vy >= -0.5 && wantsUp && overHim) {          // jump AT the cursor
+              b.vy = -DAVE_JUMP;
+              if ((b.screamCD || 0) <= 0) { playDaveScream(0.5); b.screamCD = 22; }
+            }
+            b.floating = false;                                            // real gravity (no edge-hover) so he can land & jump
+            b.wasGrounded = onGround;
+            b.spin = 0; b.angle = 0;
+            daveBrain(b);
+          } else {
+            const aheadX = b.dir > 0 ? b.x + b.w + 4 : b.x - 4;
+            if (onGround && !groundAt(aheadX)) b.dir = -b.dir;              // reached a real ledge -> switch directions
+            if (!fell && !onGround && b.wasGrounded && Math.abs(b.vy) < 2.5) b.floating = true; // stepped off solid ground -> start floating
+            if (onGround) b.floating = false;
+            if (b.floating && Math.abs(b.vy) < 2.5) b.vy = 0;              // hover; never from spawning in air or standing on another Dave
+            b.wasGrounded = onGround;
+            b.vx = b.dir * DAVE_SPEED;
+            b.spin = 0; b.angle = 0; // stays upright
+          }
         }
         if (b.kind === "chaos") {
           // ??? — a morphing menace with a bit of EVERY ability
@@ -3491,6 +3555,30 @@
             ctx.lineTo(hx + cwd / 2, topY - front * 0.2);
             ctx.lineTo(hx + cwd / 2, topY);
             ctx.closePath(); ctx.fill();
+          }
+          // 🧠 Intelligence: big googly eyes that watch the cursor + a speech bubble
+          if (daveSmart) {
+            const ehx = frontX + front / 2, ehy = bottom - front * 0.56; // on the head (front square)
+            const eyeR = front * 0.23, pupR = eyeR * 0.6, eg = front * 0.27;
+            const tx = mouse.x - (b.x + b.w / 2), ty = mouse.y - (b.y + b.h / 2); // cursor from his centre
+            const ta = Math.atan2(ty, tx), td = Math.hypot(tx, ty);
+            const look = Math.min(eyeR - pupR, td * 0.06);                 // pupils slide toward the cursor
+            const lx = Math.cos(ta) * look, ly = Math.sin(ta) * look;
+            for (const ex of [ehx - eg, ehx + eg]) {
+              ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(ex, ehy, eyeR, 0, Math.PI * 2); ctx.fill();
+              ctx.strokeStyle = "rgba(0,0,0,0.3)"; ctx.lineWidth = 1.5; ctx.stroke();
+              ctx.fillStyle = "#111"; ctx.beginPath(); ctx.arc(ex + lx, ehy + ly, pupR, 0, Math.PI * 2); ctx.fill(); // big pupil
+              ctx.fillStyle = "rgba(255,255,255,0.9)"; ctx.beginPath(); ctx.arc(ex + lx - pupR * 0.3, ehy + ly - pupR * 0.3, pupR * 0.34, 0, Math.PI * 2); ctx.fill(); // shine
+            }
+            if (b.say) {
+              ctx.font = "bold 15px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+              const tw = ctx.measureText(b.say.text).width, bw = tw + 16, bh2 = 24;
+              const by = bottom - front - bh2 - 12;
+              ctx.fillStyle = "rgba(255,255,255,0.96)"; ctx.strokeStyle = "#333"; ctx.lineWidth = 2;
+              rr(ehx - bw / 2, by, bw, bh2, 7); ctx.fill(); ctx.stroke();
+              ctx.beginPath(); ctx.moveTo(ehx - 6, by + bh2); ctx.lineTo(ehx + 6, by + bh2); ctx.lineTo(ehx, by + bh2 + 9); ctx.closePath(); ctx.fill(); ctx.stroke(); // little tail
+              ctx.fillStyle = "#222"; ctx.fillText(b.say.text, ehx, by + bh2 / 2);
+            }
           }
         } else if (b.kind === "chaos") {
           const spikes = 9, R = b.w / 2;
