@@ -467,7 +467,8 @@
         }
       }
     }
-    // a smart Dave keeps strolling (and can un-pause the game) even while everything else is frozen
+    // a smart Dave keeps strolling while everything's frozen — and now and then he marches to the
+    // PAUSE button and LEAPS up to smack it, un-pausing the game himself
     function pausedDaveStep(b) {
       if (b.kind !== "dave" || b.egg) return;
       if (b.controlled && b === controlledDave) return;
@@ -479,18 +480,45 @@
         return false;
       };
       if (b.dir === undefined) b.dir = 1;
-      if (b.x <= 0) b.dir = 1; if (b.x + b.w >= W) b.dir = -1;
       const onGround = groundAt(cx);
-      const aheadX = b.dir > 0 ? b.x + b.w + 4 : b.x - 4;
-      if (onGround && !groundAt(aheadX)) b.dir = -b.dir;
+      // every so often he decides to go fix the pause
+      if (!b.goUnpause && Math.random() < 0.012) { b.goUnpause = true; if (!b.say) b.say = { text: "I'll fix it!", t: 70 }; }
+
+      const pb = pauseBtn.getBoundingClientRect();
+      const pbcx = pb.left + pb.width / 2;
+      let onHisWay = false;
+      if (b.goUnpause && pb.width > 0) {
+        onHisWay = true;
+        const aligned = Math.abs(cx - pbcx) < 22;
+        b.dir = (pbcx > cx) ? 1 : -1;
+        b.vx = aligned ? 0 : b.dir * Math.max(DAVE_SPEED * 1.8, 3.4); // hustle over to under the button
+        if (aligned && onGround) {                                    // line up, then BIG leap up to the button
+          const rise = feetY - pb.bottom + 24;
+          b.vy = -(Math.sqrt(2 * GRAVITY * Math.max(60, rise)) + 1.5);
+          if ((b.screamCD || 0) <= 0) { playDaveScream(0.8); b.screamCD = 20; }
+        }
+        // did he reach the button? SMACK — un-pause!
+        if (b.x + b.w > pb.left && b.x < pb.right && b.y < pb.bottom && b.y + b.h > pb.top) {
+          b.goUnpause = false;
+          if (!b.say) b.say = { text: "Un-pause!", t: 60 };
+          playDaveScream(0.9);
+          togglePause();
+          return;
+        }
+      } else {
+        // just wander while frozen
+        if (b.x <= 0) b.dir = 1; if (b.x + b.w >= W) b.dir = -1;
+        const aheadX = b.dir > 0 ? b.x + b.w + 4 : b.x - 4;
+        if (onGround && !groundAt(aheadX)) b.dir = -b.dir;
+        b.vx = b.dir * DAVE_SPEED;
+      }
       b.vy += GRAVITY;
-      b.vx = b.dir * DAVE_SPEED;
       b.x += b.vx; b.y += b.vy;
       if (b.y + b.h > floor) { b.y = floor - b.h; b.vy = 0; }
+      if (b.y < 0) { b.y = 0; b.vy = 0; }
       if (b.x < 0) { b.x = 0; b.dir = 1; } if (b.x + b.w > W) { b.x = W - b.w; b.dir = -1; }
       b.spin = 0; b.angle = 0;
       daveBrain(b);
-      if (Math.random() < 0.004) { if (!b.say) b.say = { text: "Un-pause!", t: 70 }; playDaveScream(0.8); togglePause(); } // he gets bored of the freeze
     }
     // rounded-rect path (used for speech bubbles)
     function rr(x, y, w, h, r) {
