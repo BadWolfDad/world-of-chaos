@@ -122,6 +122,7 @@
     <button id="soundBtn" class="btn">🔊 SOUND</button>
     <button id="musicEditBtn" class="btn">🎼 BEATS</button>
     <button id="modelBtn" class="btn">🧩 MODEL</button>
+    <button id="partyBtn" class="btn" style="background:#2a1550; color:#ffe08a; border:2px solid #ffd32a;">🎉 2027</button>
     <button id="ballBtn" class="btn" style="display:none; background:#111; color:#fff; border:2px solid #feca57;">🔵 SECRET BALL</button>
   </div>
   <div id="soundpanel">
@@ -1138,6 +1139,17 @@
     }
 
     // a firework rocket bursts into a big shower of coloured, fading sparks
+    // 🎉 NEW YEAR PARTY — a fireworks + confetti celebration (update() runs the show while partyT > 0)
+    let partyT = 0;
+    function startParty() {
+      partyT = 420;                                   // ~7 seconds of celebration (draw() shows the banner)
+      playBoom();
+      const cheers = ["2027!", "🎉", "Woohoo!", "Happy New Year!", "🎆", "Party!"];
+      for (const b of blocks) if (b.kind === "dave" && !b.egg) { // every Dave cheers
+        b.say = { text: cheers[Math.floor(Math.random() * cheers.length)], t: 200 };
+        if (daveSmart && (b.screamCD || 0) <= 0) { playDaveScream(0.8); b.screamCD = 18; }
+      }
+    }
     function explodeFirework(b) {
       const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
       const n = 38 + Math.floor(Math.random() * 22);
@@ -1681,6 +1693,7 @@
     takeoffBtn.addEventListener("click", doTakeoff);
     landBtn.addEventListener("click", doLand);
     pauseBtn.addEventListener("click", togglePause);
+    document.getElementById("partyBtn").addEventListener("click", startParty);
     // secret tool: select it, then click to drop an invincible ball (a tight pile of blocks) wherever you click
     ballBtn.addEventListener("click", () => setMode("spawn", "ball"));
     const soundBtn = document.getElementById("soundBtn");
@@ -2321,6 +2334,20 @@
 
     function update() {
       const floor = H - 20;
+      if (partyT > 0) {                               // 🎉 the New Year show: volleys of fireworks + confetti rain
+        partyT--;
+        if (partyT % 9 === 0) {
+          for (let k = 0, n = 1 + Math.floor(Math.random() * 2); k < n; k++) {
+            const f = addObject(60 + Math.random() * (W - 120), floor - 30, "firework");
+            f.vy = -11 - Math.random() * 3.5; f.fuse = 28 + Math.floor(Math.random() * 42);
+          }
+        }
+        for (let k = 0; k < 3; k++) {
+          bits.push({ x: Math.random() * W, y: -10, vx: (Math.random() - 0.5) * 1.5, vy: 0.5 + Math.random() * 1.5,
+            size: 5 + Math.random() * 6, color: FIREWORK_COLORS[Math.floor(Math.random() * FIREWORK_COLORS.length)],
+            shape: ["square", "triangle", "circle"][Math.floor(Math.random() * 3)], spin: (Math.random() - 0.5) * 0.4, rot: Math.random() * 6 });
+        }
+      }
       let maxSpeed = 0, jetPlaneActive = false, goatCharging = false, heliActive = false, fuelBurning = false, goatRiding = false;
       const virusClaims = new Set(); // so each virus heads for a DIFFERENT target when it can
       for (const b of blocks) {
@@ -3832,6 +3859,22 @@
         ctx.fillRect(W / 2 - tw / 2, H * 0.3 - 26, tw, 52);
         ctx.fillStyle = "#ffe08a"; ctx.fillText(toastMsg, W / 2, H * 0.3);
         ctx.globalAlpha = 1;
+      }
+      if (partyT > 0) { // 🎉 the New Year banner — big, glowing, colour-cycling, out in open sky
+        const pulse = 1 + 0.06 * Math.sin(partyT * 0.3), hue = (partyT * 6) % 360;
+        const fs = Math.min(40, W * 0.07);
+        ctx.save();
+        ctx.translate(W / 2, H * 0.52);
+        ctx.scale(pulse, pulse);
+        ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.font = "bold " + fs + "px Arial";
+        const msg = "🎉 HAPPY NEW YEAR 2027! 🎉";
+        const tw = ctx.measureText(msg).width;
+        ctx.fillStyle = "rgba(20,10,40,0.6)"; ctx.fillRect(-tw / 2 - 18, -fs * 0.8, tw + 36, fs * 1.6);
+        ctx.lineWidth = 4; ctx.strokeStyle = "hsl(" + hue + " 90% 60%)"; ctx.strokeRect(-tw / 2 - 18, -fs * 0.8, tw + 36, fs * 1.6);
+        ctx.fillStyle = "#fff"; ctx.shadowColor = "hsl(" + hue + " 95% 60%)"; ctx.shadowBlur = 18;
+        ctx.fillText(msg, 0, 2);
+        ctx.restore(); ctx.shadowBlur = 0;
       }
       if (paused) {
         ctx.fillStyle = "rgba(0,0,0,0.4)"; ctx.fillRect(0, 0, W, H);
